@@ -1,10 +1,14 @@
 import os
+import re
 import time
 import logging
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import openpyxl
+import yfinance as yf
 from flask import Flask, render_template, jsonify, request
+
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_FILE = os.path.join(BASE_DIR, "error.log")
@@ -17,66 +21,69 @@ logging.basicConfig(
 )
 
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
-
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-    "Accept": "application/json,text/plain,*/*",
-}
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0 Safari/537.36"}
 CACHE = {}
+
+
+def _format_row(sym, price, prev, high, low):
+    price = round(float(price), 2)
+    prev = round(float(prev or price), 2)
+    high = round(float(high or price), 2)
+    low = round(float(low or price), 2)
+    chg = round(price - prev, 2)
+    pct = round((chg / prev) * 100, 2) if prev else 0.0
+    hpct = round(((high - prev) / prev) * 100, 2) if prev else 0.0
+    lpct = round(((low - prev) / prev) * 100, 2) if prev else 0.0
+    return {
+        "symbol": sym,
+        "price": price,
+        "day_high": high,
+        "high_pct": hpct,
+        "day_low": low,
+        "low_pct": lpct,
+        "change": chg,
+        "pct_change": pct,
+    }
 
 
 def fetch_stock(symbol):
     sym = symbol.replace(".NS", "").replace(".BO", "").strip().upper()
     now = time.time()
-    if sym in CACHE and now - CACHE[sym]["t"] < 15:
+    if sym in CACHE and now - CACHE[sym]["t"] < 20:
         return CACHE[sym]["d"]
 
-    urls = (
-        f"https://yahoo.com{sym}.NS?interval=1d&range=2d",
-        f"https://yahoo.com{sym}.NS?interval=1d&range=2d",
-    )
+    errs = []
 
-    last_err = "Unknown error"
-    for url in urls:
-        try:
-            resp = requests.get(url, headers=HEADERS, timeout=6)
-            if resp.status_code != 200:
-                last_err = f"HTTP {resp.status_code}"
-                continue
-
-            r = resp.json()
-            res_list = r.get("chart", {}).get("result")
-            if not res_list:
-                last_err = f"Empty result: {r.get('chart', {}).get('error')}"
-                continue
-
-            meta = next(iter(res_list))["meta"]
-            price = round(float(meta["regularMarketPrice"]), 2)
-            prev = round(float(meta.get("chartPreviousClose", price)), 2)
-            high = round(float(meta.get("regularMarketDayHigh", price)), 2)
-            low = round(float(meta.get("regularMarketDayLow", price)), 2)
-
-            chg = round(price - prev, 2)
-            pct = round((chg / prev) * 100, 2) if prev else 0.0
-            hpct = round(((high - prev) / prev) * 100, 2) if prev else 0.0
-            lpct = round(((low - prev) / prev) * 100, 2) if prev else 0.0
-
-            data = {
-                "symbol": sym,
-                "price": price,
-                "day_high": high,
-                "high_pct": hpct,
-                "day_low": low,
-                "low_pct": lpct,
-                "change": chg,
-                "pct_change": pct,
-            }
+    # Source 1: yfinance history (no hardcoded URL to break on copy-paste)
+    try:
+        hist = yf.Ticker(f"{sym}.NS").history(period="5d")
+        if not hist.empty:
+            latest = hist.iloc[-1]
+            prev = hist.iloc[-2]["Close"] if len(hist) >= 2 else latest["Open"]
+            data = _format_row(sym, latest["Close"], prev, latest["High"], latest["Low"])
             CACHE[sym] = {"t": now, "d": data}
             return data
-        except Exception as e:
-            last_err = str(e)
+        errs.append("YF empty")
+    except Exception as e:
+        errs.append(f"YF:{e}")
 
-    logging.error(f"Failed fetching {sym}.NS -> {last_err}")
+    # Source 2: Google Finance fallback
+    try:
+        g_url = "https://google.com" + sym + ":NSE"
+        resp = requests.get(g_url, headers=HEADERS, timeout=6)
+        m_p = re.search(r'data-last-price="([0-9.]+)"', resp.text)
+        m_c = re.search(r'Previous close</div><div[^>]*>₹?([0-9,.]+)', resp.text)
+        if m_p:
+            price = float(m_p.group(1))
+            prev = float(m_c.group(1).replace(",", "")) if m_c else price
+            data = _format_row(sym, price, prev, price, price)
+            CACHE[sym] = {"t": now, "d": data}
+            return data
+        errs.append(f"Google HTTP {resp.status_code}")
+    except Exception as e:
+        errs.append(f"Google:{e}")
+
+    logging.error(f"{sym} failed -> {' | '.join(errs)}")
     data = {
         "symbol": sym,
         "price": "N/A",
@@ -99,7 +106,7 @@ def index():
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
     symbols = request.json.get("symbols", [])
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         results = list(ex.map(fetch_stock, symbols))
     return jsonify(results)
 
@@ -122,7 +129,7 @@ def parse_excel():
                     syms.append(s)
         return jsonify({"symbols": list(dict.fromkeys(syms))})
     except Exception as e:
-        logging.error(f"Excel upload error -> {e}")
+        logging.error(f"Excel error -> {e}")
         return jsonify({"symbols": [], "error": str(e)}), 400
 
 
