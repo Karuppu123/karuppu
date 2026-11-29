@@ -6,51 +6,55 @@
     <title>NSE Live Watchlist</title>
     <script src="https://tailwindcss.com"></script>
 </head>
-<body class="bg-slate-900 text-white min-h-screen p-4">
+<body class="bg-gradient-to-br from-slate-100 via-blue-50 to-indigo-50 text-slate-800 min-h-screen p-4 md:p-8">
 <div class="max-w-5xl mx-auto">
-    <div class="flex flex-wrap items-center justify-between mb-4 gap-2">
+    <!-- Top Card -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-            <h1 class="text-2xl font-bold text-emerald-400">NSE Live Watchlist</h1>
-            <p id="status" class="text-xs text-slate-400">Loading...</p>
+            <h1 class="text-2xl font-bold text-indigo-700">NSE Live Watchlist</h1>
+            <p id="status" class="text-xs text-slate-500 mt-0.5">Loading live prices...</p>
         </div>
         <div class="flex flex-wrap gap-2">
-            <input id="symIn" type="text" placeholder="e.g. RELIANCE" onkeydown="if(event.key==='Enter')addStock()" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm w-36">
-            <button onclick="addStock()" class="bg-emerald-500 text-slate-950 font-semibold px-3 py-1.5 rounded-lg text-sm">Add</button>
+            <input id="symIn" type="text" placeholder="e.g. RELIANCE" onkeydown="if(event.key==='Enter')addStock()"
+                class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm w-36 focus:outline-none focus:ring-2 focus:ring-indigo-400">
+            <button onclick="addStock()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2 rounded-xl text-sm shadow-sm transition">Add</button>
             <input id="xlIn" type="file" accept=".xlsx,.xls" class="hidden" onchange="uploadExcel()">
-            <button onclick="document.getElementById('xlIn').click()" class="bg-sky-500 text-slate-950 font-semibold px-3 py-1.5 rounded-lg text-sm">Excel</button>
-            <button onclick="cleanNA()" class="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-1.5 rounded-lg text-sm">Clean N/A</button>
-            <button onclick="fetchPrices()" class="bg-slate-700 px-3 py-1.5 rounded-lg text-sm">↻ Refresh</button>
+            <button onclick="document.getElementById('xlIn').click()" class="bg-sky-600 hover:bg-sky-700 text-white font-semibold px-3.5 py-2 rounded-xl text-sm shadow-sm transition">Upload Excel</button>
+            <button onclick="cleanNA()" class="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-medium px-3 py-2 rounded-xl text-sm transition">Clean N/A</button>
+            <button onclick="fetchPrices()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-medium px-3 py-2 rounded-xl text-sm transition">↻ Refresh</button>
         </div>
     </div>
 
+    <!-- Filter & Sort Bar -->
     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div class="flex flex-wrap gap-2">
-            <button id="t-all" onclick="setTab('all')" class="px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950">All</button>
-            <button id="t-gain" onclick="setTab('gain')" class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300">▲ Gainers</button>
-            <button id="t-loss" onclick="setTab('loss')" class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300">▼ Losers</button>
-            <button id="remBtn" onclick="removeSel()" class="hidden px-3 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white">Remove (<span id="selCnt">0</span>)</button>
+            <button id="t-all" onclick="setTab('all')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white shadow-sm">All Stocks</button>
+            <button id="t-gain" onclick="setTab('gain')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50">▲ Top Gainers</button>
+            <button id="t-loss" onclick="setTab('loss')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50">▼ Top Losers</button>
+            <button id="remBtn" onclick="removeSel()" class="hidden px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-sm">Remove Selected (<span id="selCnt">0</span>)</button>
         </div>
-        <div class="flex gap-1 text-xs">
-            <button onclick="setSort('symbol')" class="px-2.5 py-1 bg-slate-800 rounded">A-Z</button>
-            <button onclick="setSort('pct_change')" class="px-2.5 py-1 bg-slate-800 rounded">% Chg</button>
-            <button onclick="setSort('price')" class="px-2.5 py-1 bg-slate-800 rounded">Price</button>
+        <div class="flex gap-1.5 text-xs">
+            <button onclick="setSort('symbol')" class="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl font-medium text-slate-600">Sort A-Z</button>
+            <button onclick="setSort('pct_change')" class="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl font-medium text-slate-600">Sort %</button>
+            <button onclick="setSort('price')" class="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl font-medium text-slate-600">Sort Price</button>
         </div>
     </div>
 
-    <div class="bg-slate-800 rounded-xl border border-slate-700 overflow-x-auto">
+    <!-- Table Card -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-x-auto">
         <table class="w-full text-left whitespace-nowrap text-sm">
             <thead>
-                <tr class="bg-slate-700/50 text-slate-300 text-xs uppercase">
-                    <th class="p-3 w-8"><input id="selAll" type="checkbox" onchange="toggleAll(this)"></th>
-                    <th class="p-3">Symbol</th>
-                    <th class="p-3 text-right">Price (₹)</th>
-                    <th class="p-3 text-right">High</th>
-                    <th class="p-3 text-right">Low</th>
-                    <th class="p-3 text-right">Change</th>
-                    <th class="p-3 text-center">Del</th>
+                <tr class="bg-slate-50 border-b border-slate-200 text-slate-500 text-xs uppercase tracking-wider">
+                    <th class="p-3.5 w-8"><input id="selAll" type="checkbox" onchange="toggleAll(this)" class="rounded accent-indigo-600"></th>
+                    <th class="p-3.5">Symbol</th>
+                    <th class="p-3.5 text-right">Price (₹)</th>
+                    <th class="p-3.5 text-right">Day High</th>
+                    <th class="p-3.5 text-right">Day Low</th>
+                    <th class="p-3.5 text-right">Change</th>
+                    <th class="p-3.5 text-center">Action</th>
                 </tr>
             </thead>
-            <tbody id="tbody" class="divide-y divide-slate-700"></tbody>
+            <tbody id="tbody" class="divide-y divide-slate-100"></tbody>
         </table>
     </div>
 </div>
@@ -61,7 +65,9 @@ const save = () => localStorage.setItem('nse_list', JSON.stringify(list));
 
 function setTab(t) {
     tab = t;
-    ['all','gain','loss'].forEach(k => document.getElementById('t-'+k).className = k===t ? 'px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950' : 'px-3 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300');
+    ['all','gain','loss'].forEach(k => document.getElementById('t-'+k).className = k===t
+        ? 'px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white shadow-sm'
+        : 'px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50');
     render();
 }
 function setSort(f) { sDir = (sField===f && sDir==='desc') ? 'asc' : 'desc'; sField = f; render(); }
@@ -75,24 +81,26 @@ function render() {
     if (tab==='loss') rows = rows.filter(x => x.price!=='N/A' && x.pct_change<0);
     if (sField) rows.sort((a,b) => sField==='symbol' ? (sDir==='asc'?a.symbol.localeCompare(b.symbol):b.symbol.localeCompare(a.symbol)) : (sDir==='desc'?(b[sField]==='N/A'?-999:b[sField])-(a[sField]==='N/A'?-999:a[sField]):(a[sField]==='N/A'?999:a[sField])-(b[sField]==='N/A'?999:b[sField])));
     document.getElementById('tbody').innerHTML = rows.length ? rows.map(s => {
-        const chk = `<td class="p-3"><input type="checkbox" class="rcb" data-s="${s.symbol}" ${sel.has(s.symbol)?'checked':''} onchange="toggleRow('${s.symbol}',this)"></td>`;
-        const del = `<td class="p-3 text-center"><button onclick="remOne('${s.symbol}')" class="text-slate-400 hover:text-rose-400">✕</button></td>`;
-        if (s.price==='N/A') return `<tr class="text-slate-500">${chk}<td class="p-3 font-semibold">${s.symbol}</td><td class="p-3 text-right">N/A</td><td class="p-3 text-right">-</td><td class="p-3 text-right">-</td><td class="p-3 text-right">-</td>${del}</tr>`;
-        const c = s.change>=0 ? 'text-emerald-400' : 'text-rose-400', sg = s.change>=0 ? '+' : '';
-        return `<tr>${chk}<td class="p-3 font-semibold">${s.symbol}</td><td class="p-3 text-right font-mono">₹${s.price.toFixed(2)}</td><td class="p-3 text-right font-mono text-emerald-300">₹${s.day_high.toFixed(2)} (${s.high_pct}%)</td><td class="p-3 text-right font-mono text-rose-300">₹${s.day_low.toFixed(2)} (${s.low_pct}%)</td><td class="p-3 text-right font-mono font-semibold ${c}">${sg}${s.change.toFixed(2)} (${sg}${s.pct_change}%)</td>${del}</tr>`;
-    }).join('') : `<tr><td colspan="7" class="p-6 text-center text-slate-400">No stocks found.</td></tr>`;
+        const chk = `<td class="p-3.5"><input type="checkbox" class="rcb rounded accent-indigo-600" data-s="${s.symbol}" ${sel.has(s.symbol)?'checked':''} onchange="toggleRow('${s.symbol}',this)"></td>`;
+        const del = `<td class="p-3.5 text-center"><button onclick="remOne('${s.symbol}')" class="text-slate-400 hover:text-rose-600 font-bold px-2 py-0.5 rounded hover:bg-rose-50">✕</button></td>`;
+        if (s.price==='N/A') return `<tr class="text-slate-400 bg-slate-50/50">${chk}<td class="p-3.5 font-semibold">${s.symbol}</td><td class="p-3.5 text-right">N/A</td><td class="p-3.5 text-right">-</td><td class="p-3.5 text-right">-</td><td class="p-3.5 text-right">-</td>${del}</tr>`;
+        const isUp = s.change >= 0;
+        const badge = isUp ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200';
+        const sg = isUp ? '+' : '';
+        return `<tr class="hover:bg-indigo-50/30 transition">${chk}<td class="p-3.5 font-bold text-slate-800">${s.symbol}</td><td class="p-3.5 text-right font-mono font-semibold text-slate-900">₹${s.price.toFixed(2)}</td><td class="p-3.5 text-right font-mono text-emerald-600">₹${s.day_high.toFixed(2)} (${s.high_pct}%)</td><td class="p-3.5 text-right font-mono text-rose-600">₹${s.day_low.toFixed(2)} (${s.low_pct}%)</td><td class="p-3.5 text-right font-mono"><span class="px-2 py-0.5 rounded-lg border text-xs font-semibold ${badge}">${sg}${s.change.toFixed(2)} (${sg}${s.pct_change}%)</span></td>${del}</tr>`;
+    }).join('') : `<tr><td colspan="7" class="p-8 text-center text-slate-400">No stocks found. Add a symbol or upload Excel.</td></tr>`;
     updSel();
 }
 
 async function fetchPrices() {
     if (busy) return;
-    if (!list.length) { data=[]; render(); document.getElementById('status').innerText='Empty list'; return; }
+    if (!list.length) { data=[]; render(); document.getElementById('status').innerText='Watchlist is empty'; return; }
     busy = true;
     try {
         const r = await fetch('/api/prices', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({symbols:list})});
         data = await r.json(); render();
-        document.getElementById('status').innerText = `Live • ${new Date().toLocaleTimeString()} • ${data.length} stocks`;
-    } catch(e) { document.getElementById('status').innerText = 'Error fetching'; }
+        document.getElementById('status').innerText = `Updated • ${new Date().toLocaleTimeString()} • ${data.length} stocks`;
+    } catch(e) { document.getElementById('status').innerText = 'Error fetching prices'; }
     busy = false;
 }
 function addStock() { const i=document.getElementById('symIn'), s=i.value.trim().toUpperCase().replace('.NS',''); if(!s)return; i.value=''; if(!list.includes(s)){list.push(s);save();} fetchPrices(); }
