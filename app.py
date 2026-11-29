@@ -5,10 +5,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import openpyxl
-import yfinance as yf
 from flask import Flask, render_template, jsonify, request
-
-logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_FILE = os.path.join(BASE_DIR, "error.log")
@@ -21,7 +18,10 @@ logging.basicConfig(
 )
 
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0 Safari/537.36"}
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 CACHE = {}
 
 
@@ -52,38 +52,27 @@ def fetch_stock(symbol):
     if sym in CACHE and now - CACHE[sym]["t"] < 20:
         return CACHE[sym]["d"]
 
-    errs = []
-
-    # Source 1: yfinance history (no hardcoded URL to break on copy-paste)
     try:
-        hist = yf.Ticker(f"{sym}.NS").history(period="5d")
-        if not hist.empty:
-            latest = hist.iloc[-1]
-            prev = hist.iloc[-2]["Close"] if len(hist) >= 2 else latest["Open"]
-            data = _format_row(sym, latest["Close"], prev, latest["High"], latest["Low"])
-            CACHE[sym] = {"t": now, "d": data}
-            return data
-        errs.append("YF empty")
-    except Exception as e:
-        errs.append(f"YF:{e}")
-
-    # Source 2: Google Finance fallback
-    try:
-        g_url = "https://google.com" + sym + ":NSE"
+        g_url = f"https://google.com{sym}:NSE"
         resp = requests.get(g_url, headers=HEADERS, timeout=6)
         m_p = re.search(r'data-last-price="([0-9.]+)"', resp.text)
         m_c = re.search(r'Previous close</div><div[^>]*>₹?([0-9,.]+)', resp.text)
         if m_p:
             price = float(m_p.group(1))
             prev = float(m_c.group(1).replace(",", "")) if m_c else price
-            data = _format_row(sym, price, prev, price, price)
+            m_r = re.search(r'Day range</div><div[^>]*>₹?([0-9,.]+)\s*-\s*₹?([0-9,.]+)', resp.text)
+            if m_r:
+                low = float(m_r.group(1).replace(",", ""))
+                high = float(m_r.group(2).replace(",", ""))
+            else:
+                low, high = price, price
+            data = _format_row(sym, price, prev, high, low)
             CACHE[sym] = {"t": now, "d": data}
             return data
-        errs.append(f"Google HTTP {resp.status_code}")
+        logging.error(f"{sym} failed -> Google HTTP {resp.status_code}")
     except Exception as e:
-        errs.append(f"Google:{e}")
+        logging.error(f"{sym} failed -> Google:{e}")
 
-    logging.error(f"{sym} failed -> {' | '.join(errs)}")
     data = {
         "symbol": sym,
         "price": "N/A",
@@ -105,8 +94,8 @@ def index():
 
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
-    symbols = request.json.get("symbols", [])
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    symbols = request.json.get("symbols", [])[:100]
+    with ThreadPoolExecutor(max_workers=8) as ex:
         results = list(ex.map(fetch_stock, symbols))
     return jsonify(results)
 
@@ -127,7 +116,7 @@ def parse_excel():
                 s = str(first_cell).strip().upper().replace(".NS", "").replace(".BO", "")
                 if s and s not in ("SYMBOL", "SYMBOLS", "STOCK", "TICKER", "NAME"):
                     syms.append(s)
-        return jsonify({"symbols": list(dict.fromkeys(syms))})
+        return jsonify({"symbols": list(dict.fromkeys(syms))[:100]})
     except Exception as e:
         logging.error(f"Excel error -> {e}")
         return jsonify({"symbols": [], "error": str(e)}), 400
