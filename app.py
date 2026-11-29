@@ -1,6 +1,6 @@
 import os
 import time
-import threading
+from concurrent.futures import ThreadPoolExecutor
 import requests
 import openpyxl
 from flask import Flask, render_template, jsonify, request
@@ -8,92 +8,41 @@ from flask import Flask, render_template, jsonify, request
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 
-NSE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept": "*/*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer": "https://nseindia.com",
-}
-
-SESSION = requests.Session()
-SESSION_TIME = 0
-PRICE_CACHE = {}  # {symbol: {"time": timestamp, "data": dict}}
-LOCK = threading.Lock()
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+CACHE = {}
 
 
-def refresh_nse_session():
-    global SESSION_TIME
-    if time.time() - SESSION_TIME < 240:  # Refresh cookies every 4 minutes
-        return
-    try:
-        SESSION.get("https://nseindia.com", headers=NSE_HEADERS, timeout=8)
-        SESSION_TIME = time.time()
-    except Exception:
-        pass
-
-
-def fetch_single_nse(symbol):
+def fetch_stock(symbol):
     sym = symbol.replace(".NS", "").replace(".BO", "").strip().upper()
     now = time.time()
+    if sym in CACHE and now - CACHE[sym]["t"] < 15:
+        return CACHE[sym]["d"]
 
-    # Return cached price if fetched within the last 10 seconds
-    if sym in PRICE_CACHE and (now - PRICE_CACHE[sym]["time"] < 10):
-        return PRICE_CACHE[sym]["data"]
-
-    refresh_nse_session()
-    url = f"https://nseindia.comapi/quote-equity?symbol={sym}"
-
+    url = f"https://yahoo.com{sym}.NS?interval=1d&range=2d"
     try:
-        res = SESSION.get(url, headers=NSE_HEADERS, timeout=6)
-        if res.status_code in (401, 403):
-            # Cookie expired; refresh once and retry
-            global SESSION_TIME
-            SESSION_TIME = 0
-            refresh_nse_session()
-            res = SESSION.get(url, headers=NSE_HEADERS, timeout=6)
+        r = requests.get(url, headers=HEADERS, timeout=5).json()
+        meta = r["chart"]["result"][0]["meta"]
+        price = round(float(meta["regularMarketPrice"]), 2)
+        prev = round(float(meta.get("chartPreviousClose", price)), 2)
+        high = round(float(meta.get("regularMarketDayHigh", price)), 2)
+        low = round(float(meta.get("regularMarketDayLow", price)), 2)
+        chg = round(price - prev, 2)
+        pct = round((chg / prev) * 100, 2) if prev else 0.0
+        hpct = round(((high - prev) / prev) * 100, 2) if prev else 0.0
+        lpct = round(((low - prev) / prev) * 100, 2) if prev else 0.0
 
-        data = res.json()
-        p_info = data.get("priceInfo", {})
-        if not p_info or "lastPrice" not in p_info:
-            raise ValueError("No NSE priceInfo")
-
-        price = round(float(p_info["lastPrice"]), 2)
-        prev_close = round(float(p_info.get("previousClose", price)), 2)
-        intra = p_info.get("intraDayHighLow", {})
-        day_high = round(float(intra.get("max", price)), 2)
-        day_low = round(float(intra.get("min", price)), 2)
-
-        change = round(price - prev_close, 2)
-        pct_change = round((change / prev_close) * 100, 2) if prev_close else 0.0
-        high_pct = round(((day_high - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
-        low_pct = round(((day_low - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
-
-        entry = {
-            "symbol": sym,
-            "full_symbol": sym,
-            "price": price,
-            "day_high": day_high,
-            "high_pct": high_pct,
-            "day_low": day_low,
-            "low_pct": low_pct,
-            "change": change,
-            "pct_change": pct_change,
+        data = {
+            "symbol": sym, "price": price, "day_high": high, "high_pct": hpct,
+            "day_low": low, "low_pct": lpct, "change": chg, "pct_change": pct
         }
     except Exception:
-        entry = {
-            "symbol": sym,
-            "full_symbol": sym,
-            "price": "N/A",
-            "day_high": "N/A",
-            "high_pct": 0,
-            "day_low": "N/A",
-            "low_pct": 0,
-            "change": 0,
-            "pct_change": 0,
+        data = {
+            "symbol": sym, "price": "N/A", "day_high": "N/A", "high_pct": 0,
+            "day_low": "N/A", "low_pct": 0, "change": 0, "pct_change": 0
         }
 
-    PRICE_CACHE[sym] = {"time": now, "data": entry}
-    return entry
+    CACHE[sym] = {"t": now, "d": data}
+    return data
 
 
 @app.route("/")
@@ -104,26 +53,24 @@ def index():
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
     symbols = request.json.get("symbols", [])
-    with LOCK:
-        results = [fetch_single_nse(s) for s in symbols]
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        results = list(ex.map(fetch_stock, symbols))
     return jsonify(results)
 
 
 @app.route("/api/parse-excel", methods=["POST"])
 def parse_excel():
-    if "file" not in request.files:
-        return jsonify({"status": "error", "message": "No file selected"}), 400
-    file = request.files["file"]
+    file = request.files.get("file")
+    if not file:
+        return jsonify({"symbols": []}), 400
     wb = openpyxl.load_workbook(file, data_only=True)
-    sheet = wb.active
-    symbols = []
-    for row in sheet.iter_rows(values_only=True):
-        if not row or not row:
-            continue
-        sym = str(row).strip().upper().replace(".NS", "").replace(".BO", "")
-        if sym and sym not in ("SYMBOL", "SYMBOLS", "STOCK", "TICKER", "NAME"):
-            symbols.append(sym)
-    return jsonify({"status": "ok", "symbols": list(dict.fromkeys(symbols))})
+    syms = []
+    for row in wb.active.iter_rows(values_only=True):
+        if row and row[0]:
+            s = str(row[0]).strip().upper().replace(".NS", "").replace(".BO", "")
+            if s and s not in ("SYMBOL", "SYMBOLS", "STOCK", "TICKER", "NAME"):
+                syms.append(s)
+    return jsonify({"symbols": list(dict.fromkeys(syms))})
 
 
 if __name__ == "__main__":
