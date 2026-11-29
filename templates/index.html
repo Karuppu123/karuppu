@@ -127,7 +127,16 @@ function addStock() { const i=document.getElementById('symIn'), s=i.value.trim()
 function remOne(s) { sel.delete(s); list=list.filter(x=>x!==s); save(); fetchPrices(); }
 function removeSel() { list=list.filter(x=>!sel.has(x)); sel.clear(); save(); fetchPrices(); }
 function cleanNA() { const bad=new Set(data.filter(x=>x.price==='N/A').map(x=>x.symbol)); list=list.filter(x=>!bad.has(x)); sel.clear(); save(); fetchPrices(); }
-async function uploadExcel() { const f=document.getElementById('xlIn'); if(!f.files.length)return; const fd=new FormData(); fd.append('file',f.files[0]); const r=await fetch('/api/parse-excel',{method:'POST',body:fd}); const d=await r.json(); (d.symbols||[]).forEach(s=>{if(!list.includes(s))list.push(s);}); save(); f.value=''; fetchPrices(); }
+async function uploadExcel() {
+    const f = document.getElementById('xlIn');
+    if (!f.files || !f.files.length) return;
+    const fd = new FormData();
+    fd.append('file', f.files.item(0));
+    const r = await fetch('/api/parse-excel', {method:'POST', body:fd});
+    const d = await r.json();
+    (d.symbols || []).forEach(s => { if (!list.includes(s)) list.push(s); });
+    save(); f.value = ''; fetchPrices();
+}
 
 fetchPrices();
 setInterval(fetchPrices, 15000);
