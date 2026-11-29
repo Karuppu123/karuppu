@@ -125,7 +125,7 @@ async function fetchPrices() {
     } catch(e) { document.getElementById('status').innerText = 'Error fetching'; }
     busy = false;
 }
-function addStock() { const i=document.getElementById('symIn'), s=i.value.trim().toUpperCase().replace('.NS',''); if(!s)return; i.value=''; if(!list.includes(s)){list.push(s);save();} fetchPrices(); }
+function addStock() { const i=document.getElementById('symIn'), s=i.value.trim().toUpperCase().replace('.NS',''); if(!s)return; i.value=''; if(!list.includes(s)){list.unshift(s);save();} fetchPrices(); }
 function remOne(s) { sel.delete(s); list=list.filter(x=>x!==s); save(); fetchPrices(); }
 function removeSel() { list=list.filter(x=>!sel.has(x)); sel.clear(); save(); fetchPrices(); }
 function cleanNA() { const bad=new Set(data.filter(x=>x.price==='N/A').map(x=>x.symbol)); list=list.filter(x=>!bad.has(x)); sel.clear(); save(); fetchPrices(); }
@@ -133,12 +133,24 @@ function resetList() { list=[...DEFAULTS]; sel.clear(); save(); fetchPrices(); }
 async function uploadExcel() {
     const f = document.getElementById('xlIn');
     if (!f.files || !f.files.length) return;
+    document.getElementById('status').innerText = 'Uploading Excel...';
     const fd = new FormData();
     fd.append('file', f.files.item(0));
-    const r = await fetch('/api/parse-excel', {method:'POST', body:fd});
-    const d = await r.json();
-    (d.symbols || []).forEach(s => { if (!list.includes(s)) list.push(s); });
-    save(); f.value = ''; fetchPrices();
+    try {
+        const r = await fetch('/api/parse-excel', {method:'POST', body:fd});
+        const d = await r.json();
+        if (d.symbols && d.symbols.length) {
+            list = d.symbols;
+            sel.clear();
+            save();
+            fetchPrices();
+        } else {
+            document.getElementById('status').innerText = 'No valid NSE symbols found in Excel';
+        }
+    } catch (e) {
+        document.getElementById('status').innerText = 'Excel upload failed';
+    }
+    f.value = '';
 }
 
 fetchPrices();
