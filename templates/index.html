@@ -46,6 +46,7 @@
             <input id="xlIn" type="file" accept=".xlsx,.xls" class="hidden" onchange="uploadExcel()">
             <button class="btn-xl" onclick="document.getElementById('xlIn').click()">Upload Excel</button>
             <button class="btn-na" onclick="cleanNA()">Clean N/A</button>
+            <button class="btn-ref" onclick="resetList()">Reset Default</button>
             <button class="btn-ref" onclick="fetchPrices()">↻ Refresh</button>
         </div>
     </div>
@@ -83,7 +84,8 @@
 </div>
 <script>
 if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); }
-let list = JSON.parse(localStorage.getItem('nse_list')) || ['RELIANCE','TCS','INFY','HDFCBANK'];
+const DEFAULTS = ['RELIANCE','TCS','INFY','HDFCBANK'];
+let list = JSON.parse(localStorage.getItem('nse_list')) || [...DEFAULTS];
 let data = [], tab = 'all', sField = null, sDir = 'desc', sel = new Set(), busy = false;
 const save = () => localStorage.setItem('nse_list', JSON.stringify(list));
 
@@ -127,6 +129,7 @@ function addStock() { const i=document.getElementById('symIn'), s=i.value.trim()
 function remOne(s) { sel.delete(s); list=list.filter(x=>x!==s); save(); fetchPrices(); }
 function removeSel() { list=list.filter(x=>!sel.has(x)); sel.clear(); save(); fetchPrices(); }
 function cleanNA() { const bad=new Set(data.filter(x=>x.price==='N/A').map(x=>x.symbol)); list=list.filter(x=>!bad.has(x)); sel.clear(); save(); fetchPrices(); }
+function resetList() { list=[...DEFAULTS]; sel.clear(); save(); fetchPrices(); }
 async function uploadExcel() {
     const f = document.getElementById('xlIn');
     if (!f.files || !f.files.length) return;
