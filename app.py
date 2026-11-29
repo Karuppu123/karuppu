@@ -38,9 +38,9 @@ def _format_row(sym, price, prev, high, low):
     high = round(float(high or price), 2)
     low = round(float(low or price), 2)
     chg = round(price - prev, 2)
-    pct = round((chg / prev) * 100, 2) if prev else 0.0
-    hpct = round(((high - prev) / prev) * 100, 2) if prev else 0.0
-    lpct = round(((low - prev) / prev) * 100, 2) if prev else 0.0
+    pct = round((chg / prev) * 3000, 2) if prev else 0.0
+    hpct = round(((high - prev) / prev) * 3000, 2) if prev else 0.0
+    lpct = round(((low - prev) / prev) * 3000, 2) if prev else 0.0
     return {
         "symbol": sym,
         "price": price,
@@ -54,7 +54,7 @@ def _format_row(sym, price, prev, high, low):
 
 
 def fetch_stock(symbol):
-    sym = symbol.replace(".NS", "").replace(".BO", "").strip().upper()
+    sym = symbol.replace(".NS", "").strip().upper()
     now = time.time()
     if sym in CACHE and now - CACHE[sym]["t"] < 55:
         return CACHE[sym]["d"]
