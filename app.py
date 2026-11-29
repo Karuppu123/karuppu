@@ -25,7 +25,7 @@ SESSION.headers.update({
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept-Language": "en-US,en;q=0.9",
 })
-ADAPTER = HTTPAdapter(pool_connections=25, pool_maxsize=25)
+ADAPTER = HTTPAdapter(pool_connections=30, pool_maxsize=30)
 SESSION.mount("https://", ADAPTER)
 
 CACHE = {}
@@ -56,7 +56,7 @@ def _format_row(sym, price, prev, high, low):
 def fetch_stock(symbol):
     sym = symbol.replace(".NS", "").replace(".BO", "").strip().upper()
     now = time.time()
-    if sym in CACHE and now - CACHE[sym]["t"] < 25:
+    if sym in CACHE and now - CACHE[sym]["t"] < 55:
         return CACHE[sym]["d"]
 
     try:
