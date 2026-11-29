@@ -157,6 +157,4 @@ async function uploadExcel() {
     try {
         const r = await fetch('/api/parse-excel', {method:'POST', body:fd});
         const d = await r.json();
-        if (d.symbols && d.symbols.length) {
-            list = d.symbols;
-    
+        
