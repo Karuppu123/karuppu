@@ -31,6 +31,7 @@
         .up { color: #059669; background: #ecfdf5; padding: 3px 8px; border-radius: 6px; font-weight: 600; font-size: 12px; }
         .dn { color: #e11d48; background: #fff1f2; padding: 3px 8px; border-radius: 6px; font-weight: 600; font-size: 12px; }
         .hidden { display: none; }
+        .more-bar { text-align: center; padding: 14px; }
     </style>
 </head>
 <body>
@@ -53,7 +54,7 @@
 
     <div class="bar">
         <div class="controls">
-            <input id="searchIn" type="text" placeholder="Search list..." oninput="render()">
+            <input id="searchIn" type="text" placeholder="Search 3000+..." oninput="visibleLimit=200;render()">
             <button id="t-all" class="tab active" onclick="setTab('all')">All</button>
             <button id="t-gain" class="tab" onclick="setTab('gain')">▲ Gainers</button>
             <button id="t-loss" class="tab" onclick="setTab('loss')">▼ Losers</button>
@@ -81,21 +82,25 @@
             </thead>
             <tbody id="tbody"></tbody>
         </table>
+        <div id="moreWrap" class="more-bar hidden">
+            <button class="btn-ref" onclick="visibleLimit+=200;render()">Load More (+200)</button>
+            <button class="btn-ref" onclick="visibleLimit=99999;render()">Show All (<span id="totMatch">0</span>)</button>
+        </div>
     </div>
 </div>
 <script>
 if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); }
 const DEFAULTS = ['RELIANCE','TCS','INFY','HDFCBANK'];
 let list = JSON.parse(localStorage.getItem('nse_list')) || [...DEFAULTS];
-let data = [], tab = 'all', sField = null, sDir = 'desc', sel = new Set(), busy = false;
+let data = [], tab = 'all', sField = null, sDir = 'desc', sel = new Set(), busy = false, visibleLimit = 200;
 const save = () => localStorage.setItem('nse_list', JSON.stringify(list));
 
 function setTab(t) {
-    tab = t;
+    tab = t; visibleLimit = 200;
     ['all','gain','loss'].forEach(k => document.getElementById('t-'+k).className = k===t ? 'tab active' : 'tab');
     render();
 }
-function setSort(f) { sDir = (sField===f && sDir==='desc') ? 'asc' : 'desc'; sField = f; render(); }
+function setSort(f) { sDir = (sField===f && sDir==='desc') ? 'asc' : 'desc'; sField = f; visibleLimit = 200; render(); }
 function toggleRow(s, cb) { cb.checked ? sel.add(s) : sel.delete(s); updSel(); }
 function toggleAll(m) { document.querySelectorAll('.rcb').forEach(cb => { cb.checked = m.checked; m.checked ? sel.add(cb.dataset.s) : sel.delete(cb.dataset.s); }); updSel(); }
 function updSel() { document.getElementById('selCnt').innerText = sel.size; document.getElementById('remBtn').classList.toggle('hidden', sel.size===0); }
@@ -107,7 +112,13 @@ function render() {
     if (tab==='gain') rows = rows.filter(x => x.price!=='N/A' && x.pct_change>0);
     if (tab==='loss') rows = rows.filter(x => x.price!=='N/A' && x.pct_change<0);
     if (sField) rows.sort((a,b) => sField==='symbol' ? (sDir==='asc'?a.symbol.localeCompare(b.symbol):b.symbol.localeCompare(a.symbol)) : (sDir==='desc'?(b[sField]==='N/A'?-999:b[sField])-(a[sField]==='N/A'?-999:a[sField]):(a[sField]==='N/A'?999:a[sField])-(b[sField]==='N/A'?999:b[sField])));
-    document.getElementById('tbody').innerHTML = rows.length ? rows.map(s => {
+    
+    const total = rows.length;
+    const shown = rows.slice(0, visibleLimit);
+    document.getElementById('totMatch').innerText = total;
+    document.getElementById('moreWrap').classList.toggle('hidden', total <= visibleLimit);
+
+    document.getElementById('tbody').innerHTML = shown.length ? shown.map(s => {
         const chk = `<td><input type="checkbox" class="rcb" data-s="${s.symbol}" ${sel.has(s.symbol)?'checked':''} onchange="toggleRow('${s.symbol}',this)"></td>`;
         const del = `<td style="text-align:center"><button style="background:none;color:#94a3b8" onclick="remOne('${s.symbol}')">✕</button></td>`;
         if (s.price==='N/A') return `<tr style="color:#94a3b8">${chk}<td><b>${s.symbol}</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>${del}</tr>`;
@@ -146,15 +157,4 @@ async function fetchPrices() {
 function addStock() { const i=document.getElementById('symIn'), s=i.value.trim().toUpperCase().replace('.NS',''); if(!s)return; i.value=''; if(!list.includes(s)){list.unshift(s);save();} fetchPrices(); }
 function remOne(s) { sel.delete(s); list=list.filter(x=>x!==s); save(); fetchPrices(); }
 function removeSel() { list=list.filter(x=>!sel.has(x)); sel.clear(); save(); fetchPrices(); }
-function cleanNA() { const bad=new Set(data.filter(x=>x.price==='N/A').map(x=>x.symbol)); list=list.filter(x=>!bad.has(x)); sel.clear(); save(); fetchPrices(); }
-function resetList() { list=[...DEFAULTS]; sel.clear(); save(); fetchPrices(); }
-async function uploadExcel() {
-    const f = document.getElementById('xlIn');
-    if (!f.files || !f.files.length) return;
-    document.getElementById('status').innerText = 'Uploading Excel...';
-    const fd = new FormData();
-    fd.append('file', f.files.item(0));
-    try {
-        const r = await fetch('/api/parse-excel', {method:'POST', body:fd});
-        const d = await r.json();
-        
+    
