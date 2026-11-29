@@ -23,6 +23,7 @@ HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 CACHE = {}
+IGNORE_WORDS = {"SYMBOL", "SYMBOLS", "STOCK", "STOCKS", "TICKER", "NAME", "COMPANY", "SR", "NO", "S.NO", "SL"}
 
 
 def _format_row(sym, price, prev, high, low):
@@ -94,8 +95,8 @@ def index():
 
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
-    symbols = request.json.get("symbols", [])[:100]
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    symbols = request.json.get("symbols", [])[:300]
+    with ThreadPoolExecutor(max_workers=12) as ex:
         results = list(ex.map(fetch_stock, symbols))
     return jsonify(results)
 
@@ -108,15 +109,18 @@ def parse_excel():
     try:
         wb = openpyxl.load_workbook(file, data_only=True)
         syms = []
-        for row in wb.active.iter_rows(values_only=True):
-            if not row:
-                continue
-            first_cell = next(iter(row), None)
-            if first_cell:
-                s = str(first_cell).strip().upper().replace(".NS", "").replace(".BO", "")
-                if s and s not in ("SYMBOL", "SYMBOLS", "STOCK", "TICKER", "NAME"):
-                    syms.append(s)
-        return jsonify({"symbols": list(dict.fromkeys(syms))[:100]})
+        for sheet in wb.worksheets:
+            for row in sheet.iter_rows(values_only=True):
+                if not row:
+                    continue
+                for cell in row:
+                    if cell is None:
+                        continue
+                    s = str(cell).strip().upper().replace(".NS", "").replace(".BO", "")
+                    if re.match(r'^[A-Z][A-Z0-9&-]{1,19}$', s) and s not in IGNORE_WORDS:
+                        syms.append(s)
+                        break
+        return jsonify({"symbols": list(dict.fromkeys(syms))[:300]})
     except Exception as e:
         logging.error(f"Excel error -> {e}")
         return jsonify({"symbols": [], "error": str(e)}), 400
