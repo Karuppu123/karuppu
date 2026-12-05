@@ -165,4 +165,39 @@ function cleanNA() {
     const bad = new Set(data.filter(x => x.price === 'N/A').map(x => x.symbol));
     list = list.filter(x => !bad.has(x)); save(); fetchPrices();
 }
-    
+    function resetList() {
+    list = [...DEFAULTS];
+    sel.clear();
+    updSel();
+    save();
+    fetchPrices();
+}
+
+async function uploadExcel() {
+    const inp = document.getElementById('xlIn');
+    if (!inp.files.length) return;
+    const fd = new FormData();
+    fd.append('file', inp.files[0]);
+    document.getElementById('status').innerText = 'Parsing Excel...';
+    try {
+        const res = await fetch('/api/parse-excel', { method: 'POST', body: fd });
+        const out = await res.json();
+        if (out.symbols && out.symbols.length) {
+            list = Array.from(new Set([...out.symbols, ...list]));
+            save();
+            fetchPrices();
+        } else {
+            document.getElementById('status').innerText = 'No valid symbols found in Excel.';
+        }
+    } catch (e) {
+        document.getElementById('status').innerText = `Excel error: ${e.message}`;
+    }
+    inp.value = '';
+}
+
+fetchPrices();
+setInterval(fetchPrices, 30000);
+</script>
+</body>
+</html>
+
