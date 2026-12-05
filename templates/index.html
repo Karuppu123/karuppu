@@ -15,6 +15,7 @@
         .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
         .add-btn { background: #059669; color: #fff; border-color: #059669; }
         .xl-btn { background: #0284c7; color: #fff; border-color: #0284c7; }
+        .exp-btn { background: #7c3aed; color: #fff; border-color: #7c3aed; }
         .active { background: #0f172a; color: #fff; border-color: #0f172a; }
         .del-btn { border: none; background: #fee2e2; color: #dc2626; font-weight: 700; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
         .tbl-wrap { overflow-x: auto; }
@@ -38,6 +39,7 @@
         <button class="add-btn" onclick="addSymbol()">+ Add</button>
         <input id="xlIn" type="file" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel()">
         <button class="xl-btn" onclick="document.getElementById('xlIn').click()">Upload Excel</button>
+        <button class="exp-btn" onclick="exportExcel()">Export Excel</button>
     </div>
     <div class="row">
         <input id="q" type="text" placeholder="Search symbol..." oninput="onSearch()">
@@ -46,7 +48,7 @@
     </div>
     <div class="row">
         <button id="tab-all" class="active" onclick="setMode('all')">All</button>
-        <button id="tab-high" class="active" onclick="setMode('high')">High (+ Diff)</button>
+        <button id="tab-high" onclick="setMode('high')">High (+ Diff)</button>
         <button id="tab-low" onclick="setMode('low')">Low (- Diff)</button>
         <button id="sort-btn" onclick="cycleSort()">Sort: Default</button>
     </div>
@@ -67,6 +69,7 @@
     </div>
     <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 50 Stocks</button>
 </div>
+    
 <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
 let mode = 'all', sortMode = 'none';
@@ -126,6 +129,34 @@ async function uploadExcel() {
         document.getElementById('msg').innerText = 'Excel error: ' + e.message;
     }
     inp.value = '';
+}
+
+async function exportExcel() {
+    if (!loadedRows.length) {
+        document.getElementById('msg').innerText = 'No loaded stocks to export.';
+        return;
+    }
+    document.getElementById('msg').innerText = 'Generating Excel file...';
+    try {
+        const res = await fetch('/api/export-excel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows: loadedRows })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'nse_watchlist.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        document.getElementById('msg').innerText = 'Exported ' + loadedRows.length + ' stock(s) to nse_watchlist.xlsx';
+    } catch (e) {
+        document.getElementById('msg').innerText = 'Export error: ' + e.message;
+    }
 }
 
 function removeStock(sym) {
@@ -219,7 +250,3 @@ init();
 </script>
 </body>
 </html>
-
-
-
-    
