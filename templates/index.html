@@ -50,9 +50,9 @@
         <button id="tab-all" class="active" onclick="setMode('all')">All</button>
         <button id="tab-high" onclick="setMode('high')">High (+%)</button>
         <button id="tab-low" onclick="setMode('low')">Low (-%)</button>
-        <button id="pct-hl" onclick="setPctSort('pct_desc')">% High → Low</button>
-        <button id="pct-lh" onclick="setPctSort('pct_asc')">% Low → High</button>
-        <button id="sort-btn" onclick="cycleSort()">More Sorts</button>
+        
+        
+        
 </div>
     <div class="tbl-wrap">
         <table>
@@ -179,16 +179,7 @@ function resetRemoved() {
     loadBatch(true);
 }
 
-function setMode(m) {
-    mode = m;
-    ['all', 'high', 'low'].forEach(k => {
-        document.getElementById('tab-' + k).className = (k === m) ? 'active' : '';
-    });
-    if (m === 'high') sortMode = 'chg_desc';
-    if (m === 'low') sortMode = 'chg_asc';
-    updateSortLabel();
-    render();
-}
+
     function setPctSort(dir) {
     sortMode = (sortMode === dir) ? 'none' : dir;
     document.getElementById('pct-hl').className = (sortMode === 'pct_desc') ? 'active' : '';
