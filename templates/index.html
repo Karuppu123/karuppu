@@ -14,14 +14,12 @@
         button { padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
         .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
         .add-btn { background: #059669; color: #fff; border-color: #059669; }
-        .xl-btn { background: #0284c7; color: #fff; border-color: #0284c7; }
         .active { background: #0f172a; color: #fff; border-color: #0f172a; }
-        .del-btn { border: none; background: #fee2e2; color: #dc2626; font-weight: 700; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+        .del-btn { border: none; background: none; color: #dc2626; font-weight: 700; padding: 2px 6px; margin-left: 4px; }
         .tbl-wrap { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
         th, td { padding: 10px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; }
         th:first-child, td:first-child { text-align: left; }
-        th:last-child, td:last-child { text-align: center; }
         th { font-size: 11px; color: #64748b; text-transform: uppercase; }
         .up { color: #059669; font-weight: 600; }
         .dn { color: #dc2626; font-weight: 600; }
@@ -35,16 +33,13 @@
     <p id="msg">Loading NSE stock list...</p>
 
     <div class="row">
-        <input id="addIn" type="text" placeholder="Add symbol e.g. TATAMOTORS" onkeydown="if(event.key==='Enter')addSymbol()">
+        <input id="addIn" type="text" placeholder="Add NSE symbol e.g. TATAMOTORS" onkeydown="if(event.key==='Enter')addSymbol()">
         <button class="add-btn" onclick="addSymbol()">+ Add</button>
-        <input id="xlIn" type="file" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel()">
-        <button class="xl-btn" onclick="document.getElementById('xlIn').click()">Upload Excel</button>
     </div>
 
     <div class="row">
         <input id="q" type="text" placeholder="Search symbol..." oninput="onSearch()">
         <button class="primary" onclick="loadBatch(true)">Refresh</button>
-        <button onclick="resetRemoved()">Reset List</button>
     </div>
 
     <div class="row">
@@ -63,7 +58,6 @@
                     <th>Value Diff</th>
                     <th>High - Curr</th>
                     <th>Curr - Low</th>
-                    <th>Remove</th>
                 </tr>
             </thead>
             <tbody id="tb"></tbody>
@@ -75,7 +69,6 @@
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
 let mode = 'all', sortMode = 'none';
 let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
-let hiddenSyms = JSON.parse(localStorage.getItem('nse_hidden_syms') || '[]');
 
 async function init() {
     const res = await fetch('/api/symbols');
@@ -85,8 +78,7 @@ async function init() {
 }
 
 function rebuildList() {
-    const hiddenSet = new Set(hiddenSyms);
-    allSyms = Array.from(new Set([...customSyms, ...serverSyms])).filter(s => !hiddenSet.has(s));
+    allSyms = Array.from(new Set([...customSyms, ...serverSyms]));
     document.getElementById('cnt').innerText = allSyms.length;
     const term = document.getElementById('q').value.trim().toUpperCase();
     filtered = term ? allSyms.filter(s => s.includes(term)) : [...allSyms];
@@ -96,8 +88,6 @@ function addSymbol() {
     const inp = document.getElementById('addIn');
     const sym = inp.value.trim().toUpperCase().replace('.NS', '');
     if (!sym) return;
-    hiddenSyms = hiddenSyms.filter(s => s !== sym);
-    localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
     customSyms = [sym, ...customSyms.filter(s => s !== sym)];
     localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
     document.getElementById('q').value = '';
@@ -106,47 +96,9 @@ function addSymbol() {
     loadBatch(true);
 }
 
-async function uploadExcel() {
-    const inp = document.getElementById('xlIn');
-    if (!inp.files.length) return;
-    const fd = new FormData();
-    fd.append('file', inp.files[0]);
-    document.getElementById('msg').innerText = 'Reading Excel file...';
-    try {
-        const res = await fetch('/api/parse-excel', { method: 'POST', body: fd });
-        const out = await res.json();
-        if (out.symbols && out.symbols.length) {
-            hiddenSyms = hiddenSyms.filter(s => !out.symbols.includes(s));
-            localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
-            customSyms = Array.from(new Set([...out.symbols, ...customSyms]));
-            localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
-            document.getElementById('q').value = '';
-            rebuildList();
-            loadBatch(true);
-        } else {
-            document.getElementById('msg').innerText = 'No valid NSE symbols found in Excel.';
-        }
-    } catch (e) {
-        document.getElementById('msg').innerText = 'Excel error: ' + e.message;
-    }
-    inp.value = '';
-}
-
-function removeStock(sym) {
+function removeCustom(sym) {
     customSyms = customSyms.filter(s => s !== sym);
     localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
-    if (!hiddenSyms.includes(sym)) {
-        hiddenSyms.push(sym);
-        localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
-    }
-    loadedRows = loadedRows.filter(r => r.symbol !== sym);
-    rebuildList();
-    render();
-}
-
-function resetRemoved() {
-    hiddenSyms = [];
-    localStorage.removeItem('nse_hidden_syms');
     rebuildList();
     loadBatch(true);
 }
@@ -228,6 +180,25 @@ function render() {
     }
 
     document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
-        const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
+        const delBtn = customSyms.includes(r.symbol)
+            ? '<button class="del-btn" onclick="removeCustom(\'' + r.symbol + '\')">X</button>'
+            : '';
         if (r.price === 'N/A') {
-            
+            return '<tr><td><b>' + r.symbol + '</b>' + delBtn + '</td><td>N/A</td><td>-</td><td>-</td><td>-</td></tr>';
+        }
+        const up = r.change >= 0;
+        const sign = up ? '+' : '';
+        return '<tr>' +
+            '<td><b>' + r.symbol + '</b>' + delBtn + '</td>' +
+            '<td><b>' + r.price.toFixed(2) + '</b></td>' +
+            '<td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td>' +
+            '<td class="dn">-' + r.from_high.toFixed(2) + '<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td>' +
+            '<td class="up">+' + r.from_low.toFixed(2) + '<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td>' +
+            '</tr>';
+    }).join('') : '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
+}
+
+init();
+</script>
+</body>
+</html>
