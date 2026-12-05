@@ -70,18 +70,31 @@ def api_prices():
                     if len(closes) >= 1:
                         price = float(closes.iloc[-1])
                         prev = float(closes.iloc[-2]) if len(closes) >= 2 else price
+                        day_high = float(sub["High"].dropna().iloc[-1])
+                        day_low = float(sub["Low"].dropna().iloc[-1])
                         chg = round(price - prev, 2)
                         pct = round((chg / prev) * 100, 2) if prev else 0.0
-                        row = {"symbol": sym, "price": round(price, 2), "change": chg, "pct": pct}
+                        from_high = round(day_high - price, 2)
+                        from_low = round(price - day_low, 2)
+                        row = {
+                            "symbol": sym,
+                            "price": round(price, 2),
+                            "change": chg,
+                            "pct": pct,
+                            "day_high": round(day_high, 2),
+                            "day_low": round(day_low, 2),
+                            "from_high": from_high,
+                            "from_low": from_low,
+                        }
                     else:
-                        row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0}
+                        row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "from_high": 0, "from_low": 0}
                 except Exception:
-                    row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0}
+                    row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "from_high": 0, "from_low": 0}
                 PRICE_CACHE[sym] = {"t": now, "d": row}
                 out[sym] = row
         except Exception:
             for sym in to_fetch:
-                out[sym] = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0}
+                out[sym] = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "from_high": 0, "from_low": 0}
 
     return jsonify([out[s] for s in symbols])
 
