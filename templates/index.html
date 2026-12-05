@@ -229,5 +229,25 @@ function render() {
 
     document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
         const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
-        if (r.price === 'N/A') {
+                if (r.price === 'N/A') {
+            return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
+        }
+        const up = r.change >= 0;
+        const sign = up ? '+' : '';
+        return '<tr>' +
+            '<td><b>' + r.symbol + '</b></td>' +
+            '<td><b>' + r.price.toFixed(2) + '</b></td>' +
+            '<td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td>' +
+            '<td class="dn">-' + r.from_high.toFixed(2) + '<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td>' +
+            '<td class="up">+' + r.from_low.toFixed(2) + '<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td>' +
+            delCell +
+            '</tr>';
+    }).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
+}
+
+init();
+</script>
+</body>
+</html>
+
     
