@@ -1,48 +1,40 @@
 import time
 import requests
+import yfinance as yf
 from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, render_template, jsonify, request
 
 app = Flask(__name__)
 
-NSE_SESSION = requests.Session()
-NSE_SESSION.headers.update({
+SESSION = requests.Session()
+SESSION.headers.update({
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
     "Referer": "https://nseindia.com",
 })
 
 CACHE = {}
-COOKIE_TIME = 0
 
-def _refresh_nse_cookies():
-    global COOKIE_TIME
-    if time.time() - COOKIE_TIME < 240:
-        return
-    try:
-        NSE_SESSION.get("https://nseindia.com", timeout=5)
-        COOKIE_TIME = time.time()
-    except Exception:
-        pass
-
-def _from_nse(sym):
-    _refresh_nse_cookies()
-    url = f"https://nseindia.com{sym}"
-    r = NSE_SESSION.get(url, timeout=5)
-    if r.status_code != 200:
-        return None
-    pinfo = r.json().get("priceInfo", {})
-    price = pinfo.get("lastPrice")
+def _from_yfinance(sym):
+    t = yf.Ticker(f"{sym}.NS")
+    info = t.fast_info
+    price = getattr(info, "last_price", None)
+    prev = getattr(info, "previous_close", None)
     if price is None:
-        return None
-    chg = round(float(pinfo.get("change", 0)), 2)
-    pct = round(float(pinfo.get("pChange", 0)), 2)
-    return {"symbol": sym, "price": round(float(price), 2), "change": chg, "pct": pct}
+        hist = t.history(period="2d")
+        if hist.empty:
+            return None
+        price = float(hist["Close"].iloc[-1])
+        prev = float(hist["Close"].iloc[-2]) if len(hist) > 1 else price
+    prev = float(prev or price)
+    price = float(price)
+    chg = round(price - prev, 2)
+    pct = round((chg / prev) * 100, 2) if prev else 0.0
+    return {"symbol": sym, "price": round(price, 2), "change": chg, "pct": pct}
 
-def _from_yahoo(sym):
-    url = f"https://yahoo.com{sym}.NS?interval=1d&range=1d"
-    r = NSE_SESSION.get(url, timeout=5)
+def _from_yahoo_http(sym):
+    url = "https://yahoo.com" + sym + ".NS?interval=1d&range=1d"
+    r = SESSION.get(url, timeout=5)
     if r.status_code != 200:
         return None
     res = r.json().get("chart", {}).get("result")
@@ -64,7 +56,7 @@ def get_quote(symbol):
         return CACHE[sym]["d"]
 
     data = None
-    for fn in (_from_nse, _from_yahoo):
+    for fn in (_from_yfinance, _from_yahoo_http):
         try:
             data = fn(sym)
             if data:
@@ -84,7 +76,7 @@ def index():
 @app.route("/api/prices", methods=["POST"])
 def prices():
     symbols = (request.json or {}).get("symbols", [])
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=4) as ex:
         out = list(ex.map(get_quote, symbols))
     return jsonify(out)
 
