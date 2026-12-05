@@ -9,7 +9,7 @@ import openpyxl
 from flask import Flask, render_template, jsonify, request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOG_FILE = os.path.join(BASE_DIR, "error.log")
+LOG_FILE = "/tmp/error.log" if os.environ.get("VERCEL") else os.path.join(BASE_DIR, "error.log")
 
 logging.basicConfig(
     filename=LOG_FILE,
@@ -38,9 +38,9 @@ def _format_row(sym, price, prev, high, low):
     high = round(float(high or price), 2)
     low = round(float(low or price), 2)
     chg = round(price - prev, 2)
-    pct = round((chg / prev) * 3000, 2) if prev else 0.0
-    hpct = round(((high - prev) / prev) * 3000, 2) if prev else 0.0
-    lpct = round(((low - prev) / prev) * 3000, 2) if prev else 0.0
+    pct = round((chg / prev) * 100, 2) if prev else 0.0
+    hpct = round(((high - prev) / prev) * 100, 2) if prev else 0.0
+    lpct = round(((low - prev) / prev) * 100, 2) if prev else 0.0
     return {
         "symbol": sym,
         "price": price,
@@ -101,7 +101,7 @@ def index():
 
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
-    symbols = request.json.get("symbols", [])
+    symbols = (request.json or {}).get("symbols", [])
     with ThreadPoolExecutor(max_workers=20) as ex:
         results = list(ex.map(fetch_stock, symbols))
     return jsonify(results)
