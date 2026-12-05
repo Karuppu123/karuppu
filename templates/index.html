@@ -67,11 +67,11 @@
             <tbody id="tb"></tbody>
         </table>
     </div>
-    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 1000 Stocks</button>
+    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 50 Stocks</button>
 </div>
 <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
-let mode = 'all';
+let mode = 'all', scanningAll = false;
 let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
 let hiddenSyms = JSON.parse(localStorage.getItem('nse_hidden_syms') || '[]');
 
@@ -177,13 +177,43 @@ function resetRemoved() {
     loadBatch(true);
 }
 
-function setMode(m) {
+async function setMode(m) {
     mode = m;
     ['all', 'high', 'low'].forEach(k => {
         document.getElementById('tab-' + k).className = (k === m) ? 'active' : '';
     });
     render();
+    if ((m === 'high' || m === 'low') && shownCount < filtered.length && !scanningAll) {
+        await fetchAllRemaining();
+    }
 }
+
+async function fetchAllRemaining() {
+    scanningAll = true;
+    const msg = document.getElementById('msg');
+    try {
+        while (shownCount < filtered.length && (mode === 'high' || mode === 'low')) {
+            const nextBatch = filtered.slice(shownCount, shownCount + 250);
+            msg.innerText = 'Scanning all NSE stocks: ' + shownCount + ' / ' + filtered.length + '...';
+            const res = await fetch('/api/prices', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ symbols: nextBatch })
+            });
+            const rows = await res.json();
+            loadedRows = loadedRows.concat(rows);
+            shownCount += nextBatch.length;
+            render();
+        }
+        document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
+        msg.innerText = 'Scanned ' + shownCount + ' of ' + filtered.length + ' stocks - ' + new Date().toLocaleTimeString();
+    } catch (e) {
+        msg.innerText = 'Scan error: ' + e.message;
+    } finally {
+        scanningAll = false;
+    }
+}
+    
 
 function onSearch() {
     clearTimeout(timer);
@@ -193,7 +223,7 @@ function onSearch() {
 async function loadBatch(reset) {
     const msg = document.getElementById('msg');
     if (reset) { shownCount = 0; loadedRows = []; }
-    const nextBatch = filtered.slice(shownCount, shownCount + 1000);
+    const nextBatch = filtered.slice(shownCount, shownCount + 50);
     if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
     msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
     try {
