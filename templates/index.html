@@ -195,7 +195,7 @@ function onSearch() {
 async function loadBatch(reset) {
     const msg = document.getElementById('msg');
     if (reset) { shownCount = 0; loadedRows = []; }
-    const nextBatch = filtered.slice(shownCount, shownCount + 50);
+    const nextBatch = filtered.slice(shownCount, shownCount + 4000);
     if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
 
     const startIdx = loadedRows.length;
