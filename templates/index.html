@@ -5,21 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NSE All Stocks Live Price</title>
     <style>
-        body { font-family: system-ui, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 14px; }
-        .box { max-width: 560px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        body { font-family: system-ui, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 12px; }
+        .box { max-width: 680px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
         h2 { margin: 0 0 4px; font-size: 20px; }
         #msg { margin: 0 0 12px; font-size: 12px; color: #64748b; }
         .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
         input { flex: 1; min-width: 140px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
-        button { padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font-size: 13px; font-weight: 600; cursor: pointer; }
+        button { padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
         .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
         .active { background: #0f172a; color: #fff; border-color: #0f172a; }
-        table { width: 100%; border-collapse: collapse; font-size: 15px; }
+        .tbl-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
         th, td { padding: 10px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; }
         th:first-child, td:first-child { text-align: left; }
+        th { font-size: 11px; color: #64748b; text-transform: uppercase; }
         .up { color: #059669; font-weight: 600; }
         .dn { color: #dc2626; font-weight: 600; }
-        .more { width: 100%; margin-top: 12px; background: #f8fafc; }
+        .sub { display: block; font-size: 11px; color: #64748b; font-weight: 400; }
+        .more { width: 100%; margin-top: 12px; background: #f8fafc; font-size: 13px; }
     </style>
 </head>
 <body>
@@ -36,24 +39,28 @@
         <button id="tab-all" class="active" onclick="setMode('all')">All</button>
         <button id="tab-high" onclick="setMode('high')">High (+ Diff)</button>
         <button id="tab-low" onclick="setMode('low')">Low (- Diff)</button>
-        <button id="sort-diff" onclick="toggleDiffSort()">Diff Sort: Off</button>
+        <button id="sort-btn" onclick="cycleSort()">Sort: Default</button>
     </div>
 
-    <table>
-        <thead>
-            <tr>
-                <th>Symbol</th>
-                <th>Live Price</th>
-                <th>Value Diff</th>
-            </tr>
-        </thead>
-        <tbody id="tb"></tbody>
-    </table>
+    <div class="tbl-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Symbol</th>
+                    <th>Live Price</th>
+                    <th>Value Diff</th>
+                    <th>High - Curr</th>
+                    <th>Curr - Low</th>
+                </tr>
+            </thead>
+            <tbody id="tb"></tbody>
+        </table>
+    </div>
     <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 50 Stocks</button>
 </div>
 <script>
 let allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
-let mode = 'all', sortDir = 'none';
+let mode = 'all', sortMode = 'none';
 
 async function init() {
     const res = await fetch('/api/symbols');
@@ -68,25 +75,28 @@ function setMode(m) {
     ['all', 'high', 'low'].forEach(k => {
         document.getElementById('tab-' + k).className = (k === m) ? 'active' : '';
     });
-    if (m === 'high') sortDir = 'desc';
-    if (m === 'low') sortDir = 'asc';
+    if (m === 'high') sortMode = 'chg_desc';
+    if (m === 'low') sortMode = 'chg_asc';
     updateSortLabel();
     render();
 }
 
-function toggleDiffSort() {
-    if (sortDir === 'none') sortDir = 'desc';
-    else if (sortDir === 'desc') sortDir = 'asc';
-    else sortDir = 'none';
+function cycleSort() {
+    const order = ['none', 'chg_desc', 'chg_asc', 'high_desc', 'low_desc'];
+    sortMode = order[(order.indexOf(sortMode) + 1) % order.length];
     updateSortLabel();
     render();
 }
 
 function updateSortLabel() {
-    const btn = document.getElementById('sort-diff');
-    if (sortDir === 'desc') btn.innerText = 'Diff: High -> Low';
-    else if (sortDir === 'asc') btn.innerText = 'Diff: Low -> High';
-    else btn.innerText = 'Diff Sort: Off';
+    const labels = {
+        none: 'Sort: Default',
+        chg_desc: 'Sort: Value Diff High',
+        chg_asc: 'Sort: Value Diff Low',
+        high_desc: 'Sort: High - Curr',
+        low_desc: 'Sort: Curr - Low'
+    };
+    document.getElementById('sort-btn').innerText = labels[sortMode];
 }
 
 function onSearch() {
@@ -127,15 +137,19 @@ function render() {
     if (mode === 'high') rows = rows.filter(r => r.price !== 'N/A' && r.change > 0);
     if (mode === 'low') rows = rows.filter(r => r.price !== 'N/A' && r.change < 0);
 
-    if (sortDir === 'desc') {
+    if (sortMode === 'chg_desc') {
         rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.change) - (a.price === 'N/A' ? -999999 : a.change));
-    } else if (sortDir === 'asc') {
+    } else if (sortMode === 'chg_asc') {
         rows.sort((a, b) => (a.price === 'N/A' ? 999999 : a.change) - (b.price === 'N/A' ? 999999 : b.change));
+    } else if (sortMode === 'high_desc') {
+        rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_high) - (a.price === 'N/A' ? -999999 : a.from_high));
+    } else if (sortMode === 'low_desc') {
+        rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_low) - (a.price === 'N/A' ? -999999 : a.from_low));
     }
 
     document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
         if (r.price === 'N/A') {
-            return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td></tr>';
+            return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td></tr>';
         }
         const up = r.change >= 0;
         const sign = up ? '+' : '';
@@ -143,8 +157,10 @@ function render() {
             '<td><b>' + r.symbol + '</b></td>' +
             '<td><b>' + r.price.toFixed(2) + '</b></td>' +
             '<td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td>' +
+            '<td class="dn">-' + r.from_high.toFixed(2) + '<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td>' +
+            '<td class="up">+' + r.from_low.toFixed(2) + '<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td>' +
             '</tr>';
-    }).join('') : '<tr><td colspan="3" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
+    }).join('') : '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
 }
 
 init();
