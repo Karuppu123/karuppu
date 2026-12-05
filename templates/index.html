@@ -80,37 +80,39 @@ let hiddenSyms = [];
 localStorage.removeItem('nse_custom_syms');
 localStorage.removeItem('nse_hidden_syms');
 
-async function init() {
-    document.getElementById('msg').innerText = 'Loading NSE symbols...';
-    try {
-        const symRes = await fetch('/api/symbols');
-        serverSyms = await symRes.json();
-    } catch (e) {
-        document.getElementById('msg').innerText = 'Server symbols error: ' + e.message;
-    }
-
-    try {
-        const driveRes = await fetch(DRIVE_API_URL);
-        const driveData = await driveRes.json();
-        customSyms = driveData.customSyms || [];
-        hiddenSyms = driveData.hiddenSyms || [];
-    } catch (e) {
-        console.warn('Drive sync error:', e);
-    }
-
-    rebuildList();
-    loadBatch(true);
-}
-
 async function saveToDrive() {
+    document.getElementById('msg').innerText = 'Saving to Google Drive (Waitclist)...';
     try {
         await fetch(DRIVE_API_URL, {
             method: 'POST',
             body: JSON.stringify({ customSyms, hiddenSyms })
         });
+        document.getElementById('msg').innerText = 'Saved to Google Drive (Waitclist).';
     } catch (e) {
         document.getElementById('msg').innerText = 'Drive save error: ' + e.message;
     }
+}
+
+async function init() {
+    document.getElementById('msg').innerText = 'Loading NSE symbols & Google Drive...';
+    try {
+        const res = await fetch('/api/symbols');
+        serverSyms = await res.json();
+    } catch (e) {
+        document.getElementById('msg').innerText = 'Server symbols error: ' + e.message;
+    }
+
+    try {
+        const dRes = await fetch(DRIVE_API_URL);
+        const dData = await dRes.json();
+        customSyms = dData.customSyms || [];
+        hiddenSyms = dData.hiddenSyms || [];
+    } catch (e) {
+        console.warn('Drive load error:', e);
+    }
+
+    rebuildList();
+    loadBatch(true);
 }
 
 function rebuildList() {
@@ -229,7 +231,7 @@ async function loadBatch(reset) {
         render();
         return;
     }
-    document.getElementById('msg').innerText = 'Loading prices...';
+    document.getElementById('msg').innerText = 'Loading live prices...';
     try {
         const res = await fetch('/api/quotes?symbols=' + encodeURIComponent(batch.join(',')));
         const rows = await res.json();
@@ -245,7 +247,3 @@ async function loadBatch(reset) {
 
 function render() {
     const tb = document.getElementById('tb');
-    let rows = [...loadedRows];
-    if (mode === 'high') rows = rows.filter(r => (r.pct || 0) > 0);
-    if (mode === 'low') rows = rows.filter(r => (r.pct || 0) < 0);
-
