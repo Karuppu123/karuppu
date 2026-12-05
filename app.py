@@ -36,7 +36,7 @@ def get_all_nse_symbols():
                 return ALL_SYMBOLS
     except Exception:
         pass
-    return ALL_SYMBOLS or ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "BHARTIARTL", "ITC"]
+    return ALL_SYMBOLS or ["ITC"]
 
 @app.route("/")
 def index():
