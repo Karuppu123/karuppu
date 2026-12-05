@@ -178,7 +178,26 @@ function resetRemoved() {
     rebuildList();
     loadBatch(true);
 }
+function render() {
+    let rows = [...loadedRows];
+    if (mode === 'high') rows = rows.filter(r => r.price !== 'N/A' && r.change > 0);
+    if (mode === 'low') rows = rows.filter(r => r.price !== 'N/A' && r.change < 0);
 
+    document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
+        const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
+        if (r.price === 'N/A') return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
+        const up = r.change >= 0, sign = up ? '+' : '';
+        const openSign = r.from_open >= 0 ? '+' : '';
+        return '<tr>' +
+            '<td><b>' + r.symbol + '</b></td>' +
+            '<td><b>' + r.price.toFixed(2) + '</b><span class="sub">Open: ' + openSign + r.from_open.toFixed(2) + ' (' + openSign + r.from_open_pct.toFixed(2) + '%)</span></td>' +
+            '<td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td>' +
+            '<td class="dn">-' + r.from_high.toFixed(2) + ' (-' + r.from_high_pct.toFixed(2) + '%)<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td>' +
+            '<td class="up">+' + r.from_low.toFixed(2) + ' (+' + r.from_low_pct.toFixed(2) + '%)<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td>' +
+            '<td><b>' + r.day_range.toFixed(2) + '</b><span class="sub">' + r.day_range_pct.toFixed(2) + '%</span></td>' +
+            delCell +
+            '</tr>';
+    }).join('') : '<tr><td colspan
 
     function setPctSort(dir) {
     sortMode = (sortMode === dir) ? 'none' : dir;
