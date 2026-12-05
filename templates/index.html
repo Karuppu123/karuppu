@@ -15,10 +15,12 @@
         .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
         .add-btn { background: #059669; color: #fff; border-color: #059669; }
         .active { background: #0f172a; color: #fff; border-color: #0f172a; }
+        .del-btn { border: none; background: #fee2e2; color: #dc2626; font-weight: 700; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
         .tbl-wrap { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
         th, td { padding: 10px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; }
         th:first-child, td:first-child { text-align: left; }
+        th:last-child, td:last-child { text-align: center; }
         th { font-size: 11px; color: #64748b; text-transform: uppercase; }
         .up { color: #059669; font-weight: 600; }
         .dn { color: #dc2626; font-weight: 600; }
@@ -32,13 +34,14 @@
     <p id="msg">Loading NSE stock list...</p>
 
     <div class="row">
-        <input id="addIn" type="text" placeholder="Add symbol e.g. ZOMATO" onkeydown="if(event.key==='Enter')addSymbol()">
+        <input id="addIn" type="text" placeholder="Add symbol e.g. TATAMOTORS" onkeydown="if(event.key==='Enter')addSymbol()">
         <button class="add-btn" onclick="addSymbol()">+ Add</button>
     </div>
 
     <div class="row">
         <input id="q" type="text" placeholder="Search symbol..." oninput="onSearch()">
         <button class="primary" onclick="loadBatch(true)">Refresh</button>
+        <button onclick="resetRemoved()">Reset List</button>
     </div>
 
     <div class="row">
@@ -57,6 +60,7 @@
                     <th>Value Diff</th>
                     <th>High - Curr</th>
                     <th>Curr - Low</th>
+                    <th>Remove</th>
                 </tr>
             </thead>
             <tbody id="tb"></tbody>
@@ -65,30 +69,56 @@
     <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 50 Stocks</button>
 </div>
 <script>
-let allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
+let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
 let mode = 'all', sortMode = 'none';
 let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
+let hiddenSyms = JSON.parse(localStorage.getItem('nse_hidden_syms') || '[]');
 
 async function init() {
     const res = await fetch('/api/symbols');
-    const serverSyms = await res.json();
-    allSyms = Array.from(new Set([...customSyms, ...serverSyms]));
-    document.getElementById('cnt').innerText = allSyms.length;
-    filtered = [...allSyms];
+    serverSyms = await res.json();
+    rebuildList();
     loadBatch(true);
+}
+
+function rebuildList() {
+    const hiddenSet = new Set(hiddenSyms);
+    allSyms = Array.from(new Set([...customSyms, ...serverSyms])).filter(s => !hiddenSet.has(s));
+    document.getElementById('cnt').innerText = allSyms.length;
+    const term = document.getElementById('q').value.trim().toUpperCase();
+    filtered = term ? allSyms.filter(s => s.includes(term)) : [...allSyms];
 }
 
 function addSymbol() {
     const inp = document.getElementById('addIn');
     const sym = inp.value.trim().toUpperCase().replace('.NS', '');
     if (!sym) return;
+    hiddenSyms = hiddenSyms.filter(s => s !== sym);
+    localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
     customSyms = [sym, ...customSyms.filter(s => s !== sym)];
     localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
-    allSyms = [sym, ...allSyms.filter(s => s !== sym)];
-    document.getElementById('cnt').innerText = allSyms.length;
     document.getElementById('q').value = '';
-    filtered = [...allSyms];
     inp.value = '';
+    rebuildList();
+    loadBatch(true);
+}
+
+function removeStock(sym) {
+    customSyms = customSyms.filter(s => s !== sym);
+    localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
+    if (!hiddenSyms.includes(sym)) {
+        hiddenSyms.push(sym);
+        localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
+    }
+    loadedRows = loadedRows.filter(r => r.symbol !== sym);
+    rebuildList();
+    render();
+}
+
+function resetRemoved() {
+    hiddenSyms = [];
+    localStorage.removeItem('nse_hidden_syms');
+    rebuildList();
     loadBatch(true);
 }
 
@@ -124,8 +154,7 @@ function updateSortLabel() {
 function onSearch() {
     clearTimeout(timer);
     timer = setTimeout(() => {
-        const term = document.getElementById('q').value.trim().toUpperCase();
-        filtered = term ? allSyms.filter(s => s.includes(term)) : [...allSyms];
+        rebuildList();
         loadBatch(true);
     }, 250);
 }
@@ -170,8 +199,9 @@ function render() {
     }
 
     document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
+        const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
         if (r.price === 'N/A') {
-            return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td></tr>';
+            return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
         }
         const up = r.change >= 0;
         const sign = up ? '+' : '';
@@ -181,8 +211,9 @@ function render() {
             '<td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td>' +
             '<td class="dn">-' + r.from_high.toFixed(2) + '<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td>' +
             '<td class="up">+' + r.from_low.toFixed(2) + '<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td>' +
+            delCell +
             '</tr>';
-    }).join('') : '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
+    }).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
 }
 
 init();
