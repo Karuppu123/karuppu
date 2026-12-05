@@ -21,7 +21,7 @@ def get_all_nse_symbols():
     if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
         return ALL_SYMBOLS
     try:
-        url = "https://nseindia.com"
+        url = "https://nseindia.com" + "/content/equities/EQUITY_L.csv"
         r = SESSION.get(url, timeout=8)
         if r.status_code == 200:
             reader = csv.DictReader(io.StringIO(r.text))
