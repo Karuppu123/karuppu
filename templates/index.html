@@ -46,12 +46,14 @@
         <button class="primary" onclick="loadBatch(true)">Refresh</button>
         <button onclick="resetRemoved()">Reset List</button>
     </div>
-    <div class="row">
+<div class="row">
         <button id="tab-all" class="active" onclick="setMode('all')">All</button>
-        <button id="tab-high" onclick="setMode('high')">High (+ Diff)</button>
-        <button id="tab-low" onclick="setMode('low')">Low (- Diff)</button>
-        <button id="sort-btn" onclick="cycleSort()">Sort: Default</button>
-    </div>
+        <button id="tab-high" onclick="setMode('high')">High (+%)</button>
+        <button id="tab-low" onclick="setMode('low')">Low (-%)</button>
+        <button id="pct-hl" onclick="setPctSort('pct_desc')">% High → Low</button>
+        <button id="pct-lh" onclick="setPctSort('pct_asc')">% Low → High</button>
+        <button id="sort-btn" onclick="cycleSort()">More Sorts</button>
+</div>
     <div class="tbl-wrap">
         <table>
             <thead>
@@ -187,6 +189,14 @@ function setMode(m) {
     updateSortLabel();
     render();
 }
+    function setPctSort(dir) {
+    sortMode = (sortMode === dir) ? 'none' : dir;
+    document.getElementById('pct-hl').className = (sortMode === 'pct_desc') ? 'active' : '';
+    document.getElementById('pct-lh').className = (sortMode === 'pct_asc') ? 'active' : '';
+    updateSortLabel();
+    render();
+    }
+    
 
 function cycleSort() {
     const order = ['none', 'chg_desc', 'chg_asc', 'high_desc', 'low_desc'];
