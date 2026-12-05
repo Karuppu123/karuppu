@@ -89,9 +89,10 @@
     </div>
 </div>
 <script>
-if ('serviceWorker' in navigator) { navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); }
-const DEFAULTS = ['RELIANCE','TCS','INFY','HDFCBANK'];
-let list = JSON.parse(localStorage.getItem('nse_list')) || [...DEFAULTS];
+const DEFAULTS = ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK'];
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem('nse_list')); } catch (e) {}
+let list = (Array.isArray(saved) && saved.length > 0) ? saved : [...DEFAULTS];
 let data = [], tab = 'all', sField = null, sDir = 'desc', sel = new Set(), busy = false, visibleLimit = 200;
 const save = () => localStorage.setItem('nse_list', JSON.stringify(list));
 
@@ -112,7 +113,7 @@ function render() {
     if (tab==='gain') rows = rows.filter(x => x.price!=='N/A' && x.pct_change>0);
     if (tab==='loss') rows = rows.filter(x => x.price!=='N/A' && x.pct_change<0);
     if (sField) rows.sort((a,b) => sField==='symbol' ? (sDir==='asc'?a.symbol.localeCompare(b.symbol):b.symbol.localeCompare(a.symbol)) : (sDir==='desc'?(b[sField]==='N/A'?-999:b[sField])-(a[sField]==='N/A'?-999:a[sField]):(a[sField]==='N/A'?999:a[sField])-(b[sField]==='N/A'?999:b[sField])));
-    
+
     const total = rows.length;
     const shown = rows.slice(0, visibleLimit);
     document.getElementById('totMatch').innerText = total;
@@ -123,39 +124,43 @@ function render() {
         const del = `<td style="text-align:center"><button style="background:none;color:#94a3b8" onclick="remOne('${s.symbol}')">✕</button></td>`;
         if (s.price==='N/A') return `<tr style="color:#94a3b8">${chk}<td><b>${s.symbol}</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>${del}</tr>`;
         const isUp = s.change >= 0, sg = isUp ? '+' : '';
-        return `<tr>${chk}<td><b>${s.symbol}</b></td><td><b>₹${s.price.toFixed(2)}</b></td><td style="color:#059669">₹${s.day_high.toFixed(2)} (${s.high_pct}%)</td><td style="color:#e11d48">₹${s.day_low.toFixed(2)} (${s.low_pct}%)</td><td><span class="${isUp?'up':'dn'}">${sg}${s.change.toFixed(2)} (${sg}${s.pct_change}%)</span></td>${del}</tr>`;
-    }).join('') : `<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b">No stocks found.</td></tr>`;
-    updSel();
+        return `<tr>${chk}<td><b>${s.symbol}</b></td><td><b>₹${Number(s.price).toFixed(2)}</b></td><td style="color:#059669">₹${Number(s.day_high).toFixed(2)} (${s.high_pct}%)</td><td style="color:#e11d48">₹${Number(s.day_low).toFixed(2)} (${s.low_pct}%)</td><td><span class="${isUp?'up':'dn'}">${sg}${Number(s.change).toFixed(2)} (${sg}${s.pct_change}%)</span></td>${del}</tr>`;
+    }).join('') : '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:24px">No stocks to display.</td></tr>';
 }
 
 async function fetchPrices() {
     if (busy) return;
-    if (!list.length) { data=[]; render(); document.getElementById('status').innerText='Empty list'; return; }
+    if (!list.length) { data = []; render(); document.getElementById('status').innerText = 'Watchlist empty.'; return; }
     busy = true;
-    const CHUNK = 150;
-    let fresh = [];
+    const st = document.getElementById('status');
+    st.innerText = `Fetching ${list.length} stock(s)...`;
     try {
-        for (let i = 0; i < list.length; i += CHUNK) {
-            const part = list.slice(i, i + CHUNK);
-            document.getElementById('status').innerText = `Fetching ${Math.min(i + CHUNK, list.length)} / ${list.length} stocks...`;
-            const r = await fetch('/api/prices', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({symbols: part})
-            });
-            const chunkData = await r.json();
-            fresh = fresh.concat(chunkData);
-            data = fresh;
-            render();
-        }
-        document.getElementById('status').innerText = `Updated • ${new Date().toLocaleTimeString()} • ${data.length} stocks`;
-    } catch(e) {
-        document.getElementById('status').innerText = 'Error fetching';
+        const res = await fetch('/api/prices', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbols: list })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+        render();
+        st.innerText = `Updated ${new Date().toLocaleTimeString()} • ${data.length} stock(s)`;
+    } catch (e) {
+        st.innerText = `Fetch error: ${e.message}`;
+    } finally {
+        busy = false;
     }
-    busy = false;
 }
-function addStock() { const i=document.getElementById('symIn'), s=i.value.trim().toUpperCase().replace('.NS',''); if(!s)return; i.value=''; if(!list.includes(s)){list.unshift(s);save();} fetchPrices(); }
-function remOne(s) { sel.delete(s); list=list.filter(x=>x!==s); save(); fetchPrices(); }
-function removeSel() { list=list.filter(x=>!sel.has(x)); sel.clear(); save(); fetchPrices(); }
 
+function addStock() {
+    const inp = document.getElementById('symIn');
+    const sym = inp.value.trim().toUpperCase().replace('.NS', '');
+    if (!sym) return;
+    if (!list.includes(sym)) { list.unshift(sym); save(); }
+    inp.value = '';
+    fetchPrices();
+}
+function remOne(sym) { list = list.filter(x => x !== sym); sel.delete(sym); updSel(); save(); fetchPrices(); }
+function removeSel() { list = list.filter(x => !sel.has(x)); sel.clear(); updSel(); save(); fetchPrices(); }
+function cleanNA() {
+    const bad = new Set(data.filter(x => x.price === 'N/A').map(x => x.symbol));
     
