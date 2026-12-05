@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 import openpyxl
 import yfinance as yf
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, render_template, jsonify, request, send_file
 
 app = Flask(__name__)
 
@@ -72,7 +72,7 @@ def _fetch_one(sym):
             return row
     except Exception:
         pass
-    row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "from_high": 0, "from_low": 0}
+    row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "day_high": 0, "day_low": 0, "from_high": 0, "from_low": 0}
     PRICE_CACHE[sym] = {"t": now, "d": row}
     return row
 
@@ -116,6 +116,34 @@ def api_parse_excel():
         return jsonify({"symbols": list(dict.fromkeys(syms))})
     except Exception as e:
         return jsonify({"symbols": [], "error": str(e)}), 400
+
+@app.route("/api/export-excel", methods=["POST"])
+def api_export_excel():
+    rows = (request.json or {}).get("rows", [])
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "NSE Live Prices"
+    ws.append(["Symbol", "Live Price", "Value Diff", "Change %", "Day High", "High - Curr", "Day Low", "Curr - Low"])
+    for r in rows:
+        ws.append([
+            r.get("symbol", ""),
+            r.get("price", ""),
+            r.get("change", 0),
+            r.get("pct", 0),
+            r.get("day_high", ""),
+            r.get("from_high", 0),
+            r.get("day_low", ""),
+            r.get("from_low", 0),
+        ])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(
+        buf,
+        as_attachment=True,
+        download_name="nse_watchlist.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
