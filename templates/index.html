@@ -3,195 +3,231 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NSE Live Watchlist</title>
+    <title>NSE All Stocks Live Price</title>
     <style>
-        body { font-family: system-ui, -apple-system, sans-serif; background: linear-gradient(135deg, #eef2ff 0%, #e0f2fe 100%); color: #1e293b; margin: 0; padding: 16px; min-height: 100vh; }
-        .wrap { max-width: 980px; margin: 0 auto; }
-        .card { background: #ffffff; border-radius: 14px; box-shadow: 0 2px 10px rgba(15,23,42,0.06); border: 1px solid #e2e8f0; padding: 16px; margin-bottom: 14px; }
-        .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
-        h1 { margin: 0; font-size: 22px; color: #3730a3; }
-        #status { margin: 4px 0 0; font-size: 12px; color: #64748b; }
-        .controls { display: flex; flex-wrap: wrap; gap: 6px; }
-        input[type="text"] { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; width: 130px; }
-        button { border: none; border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
-        .btn-add { background: #4f46e5; color: #fff; }
-        .btn-xl { background: #0284c7; color: #fff; }
-        .btn-na { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
-        .btn-ref { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
-        .btn-del { background: #e11d48; color: #fff; }
-        .bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-        .tab { background: #fff; color: #475569; border: 1px solid #cbd5e1; }
-        .tab.active { background: #4f46e5; color: #fff; border-color: #4f46e5; }
-        .tbl-wrap { background: #fff; border-radius: 14px; box-shadow: 0 2px 10px rgba(15,23,42,0.06); border: 1px solid #e2e8f0; overflow-x: auto; }
+        body { font-family: system-ui, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 12px; }
+        .box { max-width: 680px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        h2 { margin: 0 0 4px; font-size: 20px; }
+        #msg { margin: 0 0 12px; font-size: 12px; color: #64748b; }
+        .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        input { flex: 1; min-width: 120px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+        button { padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+        .add-btn { background: #059669; color: #fff; border-color: #059669; }
+        .xl-btn { background: #0284c7; color: #fff; border-color: #0284c7; }
+        .active { background: #0f172a; color: #fff; border-color: #0f172a; }
+        .del-btn { border: none; background: #fee2e2; color: #dc2626; font-weight: 700; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+        .tbl-wrap { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
-        th { background: #f8fafc; color: #64748b; font-size: 11px; text-transform: uppercase; padding: 12px; text-align: right; border-bottom: 1px solid #e2e8f0; }
-        th:nth-child(1), th:nth-child(2), td:nth-child(1), td:nth-child(2) { text-align: left; }
-        td { padding: 12px; text-align: right; border-bottom: 1px solid #f1f5f9; }
-        tr:hover { background: #f8fafc; }
-        .up { color: #059669; background: #ecfdf5; padding: 3px 8px; border-radius: 6px; font-weight: 600; font-size: 12px; }
-        .dn { color: #e11d48; background: #fff1f2; padding: 3px 8px; border-radius: 6px; font-weight: 600; font-size: 12px; }
-        .hidden { display: none; }
-        .more-bar { text-align: center; padding: 14px; }
+        th, td { padding: 10px 6px; border-bottom: 1px solid #e2e8f0; text-align: right; }
+        th:first-child, td:first-child { text-align: left; }
+        th:last-child, td:last-child { text-align: center; }
+        th { font-size: 11px; color: #64748b; text-transform: uppercase; }
+        .up { color: #059669; font-weight: 600; }
+        .dn { color: #dc2626; font-weight: 600; }
+        .sub { display: block; font-size: 11px; color: #64748b; font-weight: 400; }
+        .more { width: 100%; margin-top: 12px; background: #f8fafc; font-size: 13px; }
     </style>
 </head>
 <body>
-<div class="wrap">
-    <div class="card top">
-        <div>
-            <h1>NSE Live Watchlist</h1>
-            <p id="status">Loading live prices...</p>
-        </div>
-        <div class="controls">
-            <input id="symIn" type="text" placeholder="Add e.g. TCS" onkeydown="if(event.key==='Enter')addStock()">
-            <button class="btn-add" onclick="addStock()">Add</button>
-            <input id="xlIn" type="file" accept=".xlsx,.xls" class="hidden" onchange="uploadExcel()">
-            <button class="btn-xl" onclick="document.getElementById('xlIn').click()">Upload Excel</button>
-            <button class="btn-na" onclick="cleanNA()">Clean N/A</button>
-            <button class="btn-ref" onclick="resetList()">Reset Default</button>
-            <button class="btn-ref" onclick="fetchPrices()">↻ Refresh</button>
-        </div>
+<div class="box">
+    <h2>NSE All Stocks (<span id="cnt">0</span>)</h2>
+    <p id="msg">Loading NSE stock list...</p>
+
+    <div class="row">
+        <input id="addIn" type="text" placeholder="Add symbol e.g. TATAMOTORS" onkeydown="if(event.key==='Enter')addSymbol()">
+        <button class="add-btn" onclick="addSymbol()">+ Add</button>
+        <input id="xlIn" type="file" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel()">
+        <button class="xl-btn" onclick="document.getElementById('xlIn').click()">Upload Excel</button>
     </div>
 
-    <div class="bar">
-        <div class="controls">
-            <input id="searchIn" type="text" placeholder="Search 3000+..." oninput="visibleLimit=200;render()">
-            <button id="t-all" class="tab active" onclick="setTab('all')">All</button>
-            <button id="t-gain" class="tab" onclick="setTab('gain')">▲ Gainers</button>
-            <button id="t-loss" class="tab" onclick="setTab('loss')">▼ Losers</button>
-            <button id="remBtn" class="btn-del hidden" onclick="removeSel()">Remove (<span id="selCnt">0</span>)</button>
-        </div>
-        <div class="controls">
-            <button class="tab" onclick="setSort('symbol')">Sort A-Z</button>
-            <button class="tab" onclick="setSort('pct_change')">Sort %</button>
-            <button class="tab" onclick="setSort('price')">Sort Price</button>
-        </div>
+    <div class="row">
+        <input id="q" type="text" placeholder="Search symbol..." oninput="onSearch()">
+        <button class="primary" onclick="loadBatch(true)">Refresh</button>
+        <button onclick="resetRemoved()">Reset List</button>
+    </div>
+
+    <div class="row">
+        <button id="tab-all" class="active" onclick="setMode('all')">All</button>
+        <button id="tab-high" onclick="setMode('high')">High (+ Diff)</button>
+        <button id="tab-low" onclick="setMode('low')">Low (- Diff)</button>
+        <button id="sort-btn" onclick="cycleSort()">Sort: Default</button>
     </div>
 
     <div class="tbl-wrap">
         <table>
             <thead>
                 <tr>
-                    <th style="width:30px"><input id="selAll" type="checkbox" onchange="toggleAll(this)"></th>
                     <th>Symbol</th>
-                    <th>Price (₹)</th>
-                    <th>Day High</th>
-                    <th>Day Low</th>
-                    <th>Change</th>
-                    <th style="text-align:center">Del</th>
+                    <th>Live Price</th>
+                    <th>Value Diff</th>
+                    <th>High - Curr</th>
+                    <th>Curr - Low</th>
+                    <th>Remove</th>
                 </tr>
             </thead>
-            <tbody id="tbody"></tbody>
+            <tbody id="tb"></tbody>
         </table>
-        <div id="moreWrap" class="more-bar hidden">
-            <button class="btn-ref" onclick="visibleLimit+=200;render()">Load More (+200)</button>
-            <button class="btn-ref" onclick="visibleLimit=99999;render()">Show All (<span id="totMatch">0</span>)</button>
-        </div>
     </div>
+    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 50 Stocks</button>
 </div>
 <script>
-const DEFAULTS = ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK'];
-let saved = null;
-try { saved = JSON.parse(localStorage.getItem('nse_list')); } catch (e) {}
-let list = (Array.isArray(saved) && saved.length > 0) ? saved : [...DEFAULTS];
-let data = [], tab = 'all', sField = null, sDir = 'desc', sel = new Set(), busy = false, visibleLimit = 200;
-const save = () => localStorage.setItem('nse_list', JSON.stringify(list));
+let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
+let mode = 'all', sortMode = 'none';
+let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
+let hiddenSyms = JSON.parse(localStorage.getItem('nse_hidden_syms') || '[]');
 
-function setTab(t) {
-    tab = t; visibleLimit = 200;
-    ['all','gain','loss'].forEach(k => document.getElementById('t-'+k).className = k===t ? 'tab active' : 'tab');
-    render();
-}
-function setSort(f) { sDir = (sField===f && sDir==='desc') ? 'asc' : 'desc'; sField = f; visibleLimit = 200; render(); }
-function toggleRow(s, cb) { cb.checked ? sel.add(s) : sel.delete(s); updSel(); }
-function toggleAll(m) { document.querySelectorAll('.rcb').forEach(cb => { cb.checked = m.checked; m.checked ? sel.add(cb.dataset.s) : sel.delete(cb.dataset.s); }); updSel(); }
-function updSel() { document.getElementById('selCnt').innerText = sel.size; document.getElementById('remBtn').classList.toggle('hidden', sel.size===0); }
-
-function render() {
-    const q = (document.getElementById('searchIn')?.value || '').trim().toUpperCase();
-    let rows = [...data];
-    if (q) rows = rows.filter(x => x.symbol.includes(q));
-    if (tab==='gain') rows = rows.filter(x => x.price!=='N/A' && x.pct_change>0);
-    if (tab==='loss') rows = rows.filter(x => x.price!=='N/A' && x.pct_change<0);
-    if (sField) rows.sort((a,b) => sField==='symbol' ? (sDir==='asc'?a.symbol.localeCompare(b.symbol):b.symbol.localeCompare(a.symbol)) : (sDir==='desc'?(b[sField]==='N/A'?-999:b[sField])-(a[sField]==='N/A'?-999:a[sField]):(a[sField]==='N/A'?999:a[sField])-(b[sField]==='N/A'?999:b[sField])));
-
-    const total = rows.length;
-    const shown = rows.slice(0, visibleLimit);
-    document.getElementById('totMatch').innerText = total;
-    document.getElementById('moreWrap').classList.toggle('hidden', total <= visibleLimit);
-
-    document.getElementById('tbody').innerHTML = shown.length ? shown.map(s => {
-        const chk = `<td><input type="checkbox" class="rcb" data-s="${s.symbol}" ${sel.has(s.symbol)?'checked':''} onchange="toggleRow('${s.symbol}',this)"></td>`;
-        const del = `<td style="text-align:center"><button style="background:none;color:#94a3b8" onclick="remOne('${s.symbol}')">✕</button></td>`;
-        if (s.price==='N/A') return `<tr style="color:#94a3b8">${chk}<td><b>${s.symbol}</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>${del}</tr>`;
-        const isUp = s.change >= 0, sg = isUp ? '+' : '';
-        
-            return `<tr>${chk}<td><b>${s.symbol}</b></td><td><b>₹${Number(s.price).toFixed(2)}</b></td><td style="color:#059669">₹${Number(s.day_high).toFixed(2)} (${s.high_pct}%)</td><td style="color:#e11d48">₹${Number(s.day_low).toFixed(2)} (${s.low_pct}%)</td><td><span class="${isUp?'up':'dn'}">${sg}${Number(s.change).toFixed(2)} (${sg}${s.pct_change}%)</span></td>${del}</tr>`;
-    }).join('') : '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:24px">No stocks to display.</td></tr>';
+async function init() {
+    const res = await fetch('/api/symbols');
+    serverSyms = await res.json();
+    rebuildList();
+    loadBatch(true);
 }
 
-async function fetchPrices() {
-    if (busy) return;
-    if (!list.length) { data = []; render(); document.getElementById('status').innerText = 'Watchlist empty.'; return; }
-    busy = true;
-    const st = document.getElementById('status');
-    st.innerText = `Fetching ${list.length} stock(s)...`;
-    try {
-        const res = await fetch('/api/prices', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ symbols: list })
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        data = await res.json();
-        render();
-        st.innerText = `Updated ${new Date().toLocaleTimeString()} • ${data.length} stock(s)`;
-    } catch (e) {
-        st.innerText = `Fetch error: ${e.message}`;
-    } finally {
-        busy = false;
-    }
+function rebuildList() {
+    const hiddenSet = new Set(hiddenSyms);
+    allSyms = Array.from(new Set([...customSyms, ...serverSyms])).filter(s => !hiddenSet.has(s));
+    document.getElementById('cnt').innerText = allSyms.length;
+    const term = document.getElementById('q').value.trim().toUpperCase();
+    filtered = term ? allSyms.filter(s => s.includes(term)) : [...allSyms];
 }
 
-function addStock() {
-    const inp = document.getElementById('symIn');
+function addSymbol() {
+    const inp = document.getElementById('addIn');
     const sym = inp.value.trim().toUpperCase().replace('.NS', '');
     if (!sym) return;
-    if (!list.includes(sym)) { list.unshift(sym); save(); }
+    hiddenSyms = hiddenSyms.filter(s => s !== sym);
+    localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
+    customSyms = [sym, ...customSyms.filter(s => s !== sym)];
+    localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
+    document.getElementById('q').value = '';
     inp.value = '';
-    fetchPrices();
+    rebuildList();
+    loadBatch(true);
 }
-function remOne(sym) { list = list.filter(x => x !== sym); sel.delete(sym); updSel(); save(); fetchPrices(); }
-function removeSel() { list = list.filter(x => !sel.has(x)); sel.clear(); updSel(); save(); fetchPrices(); }
-function cleanNA() {
-    const bad = new Set(data.filter(x => x.price === 'N/A').map(x => x.symbol));
-    list = list.filter(x => !bad.has(x)); save(); fetchPrices();
-}
-function resetList() { list = [...DEFAULTS]; sel.clear(); updSel(); save(); fetchPrices(); }
 
 async function uploadExcel() {
     const inp = document.getElementById('xlIn');
     if (!inp.files.length) return;
     const fd = new FormData();
     fd.append('file', inp.files[0]);
-    document.getElementById('status').innerText = 'Parsing Excel...';
+    document.getElementById('msg').innerText = 'Reading Excel file...';
     try {
         const res = await fetch('/api/parse-excel', { method: 'POST', body: fd });
         const out = await res.json();
         if (out.symbols && out.symbols.length) {
-            list = Array.from(new Set([...out.symbols, ...list]));
-            save();
-            fetchPrices();
+            hiddenSyms = hiddenSyms.filter(s => !out.symbols.includes(s));
+            localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
+            customSyms = Array.from(new Set([...out.symbols, ...customSyms]));
+            localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
+            document.getElementById('q').value = '';
+            rebuildList();
+            loadBatch(true);
         } else {
-            document.getElementById('status').innerText = 'No valid symbols found in Excel.';
+            document.getElementById('msg').innerText = 'No valid NSE symbols found in Excel.';
         }
     } catch (e) {
-        document.getElementById('status').innerText = `Excel error: ${e.message}`;
+        document.getElementById('msg').innerText = 'Excel error: ' + e.message;
     }
     inp.value = '';
 }
 
-fetchPrices();
-setInterval(fetchPrices, 30000);
-</script>
-</body>
-</html>
+function removeStock(sym) {
+    customSyms = customSyms.filter(s => s !== sym);
+    localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
+    if (!hiddenSyms.includes(sym)) {
+        hiddenSyms.push(sym);
+        localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
+    }
+    loadedRows = loadedRows.filter(r => r.symbol !== sym);
+    rebuildList();
+    render();
+}
+
+function resetRemoved() {
+    hiddenSyms = [];
+    localStorage.removeItem('nse_hidden_syms');
+    rebuildList();
+    loadBatch(true);
+}
+
+function setMode(m) {
+    mode = m;
+    ['all', 'high', 'low'].forEach(k => {
+        document.getElementById('tab-' + k).className = (k === m) ? 'active' : '';
+    });
+    if (m === 'high') sortMode = 'chg_desc';
+    if (m === 'low') sortMode = 'chg_asc';
+    updateSortLabel();
+    render();
+}
+
+function cycleSort() {
+    const order = ['none', 'chg_desc', 'chg_asc', 'high_desc', 'low_desc'];
+    sortMode = order[(order.indexOf(sortMode) + 1) % order.length];
+    updateSortLabel();
+    render();
+}
+
+function updateSortLabel() {
+    const labels = {
+        none: 'Sort: Default',
+        chg_desc: 'Sort: Value Diff High',
+        chg_asc: 'Sort: Value Diff Low',
+        high_desc: 'Sort: High - Curr',
+        low_desc: 'Sort: Curr - Low'
+    };
+    document.getElementById('sort-btn').innerText = labels[sortMode];
+}
+
+function onSearch() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+        rebuildList();
+        loadBatch(true);
+    }, 250);
+}
+
+async function loadBatch(reset) {
+    const msg = document.getElementById('msg');
+    if (reset) { shownCount = 0; loadedRows = []; }
+    const nextBatch = filtered.slice(shownCount, shownCount + 50);
+    if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
+
+    msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
+    try {
+        const res = await fetch('/api/prices', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbols: nextBatch })
+        });
+        const rows = await res.json();
+        loadedRows = loadedRows.concat(rows);
+        shownCount += nextBatch.length;
+        render();
+        document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
+        msg.innerText = 'Loaded ' + shownCount + ' of ' + filtered.length + ' stocks - ' + new Date().toLocaleTimeString();
+    } catch (e) {
+        msg.innerText = 'Error: ' + e.message;
+    }
+}
+
+function render() {
+    let rows = [...loadedRows];
+    if (mode === 'high') rows = rows.filter(r => r.price !== 'N/A' && r.change > 0);
+    if (mode === 'low') rows = rows.filter(r => r.price !== 'N/A' && r.change < 0);
+
+    if (sortMode === 'chg_desc') {
+        rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.change) - (a.price === 'N/A' ? -999999 : a.change));
+    } else if (sortMode === 'chg_asc') {
+        rows.sort((a, b) => (a.price === 'N/A' ? 999999 : a.change) - (b.price === 'N/A' ? 999999 : b.change));
+    } else if (sortMode === 'high_desc') {
+        rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_high) - (a.price === 'N/A' ? -999999 : a.from_high));
+    } else if (sortMode === 'low_desc') {
+        rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_low) - (a.price === 'N/A' ? -999999 : a.from_low));
+    }
+
+    document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
+        const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
+        if (r.price === 'N/A') {
+    
