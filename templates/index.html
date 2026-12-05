@@ -177,16 +177,6 @@ function resetRemoved() {
     loadBatch(true);
 }
 
-async function setMode(m) {
-    mode = m;
-    ['all', 'high', 'low'].forEach(k => {
-        document.getElementById('tab-' + k).className = (k === m) ? 'active' : '';
-    });
-    render();
-    if ((m === 'high' || m === 'low') && shownCount < filtered.length && !scanningAll) {
-        await fetchAllRemaining();
-    }
-}
 
 function setMode(m) {
     mode = m;
