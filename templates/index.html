@@ -261,6 +261,24 @@ async function loadBatch(reset) {
 
 
 init();
+setInterval(() => {
+    if (!scanningAll && loadedRows.length && mode === 'all') {
+        const currentSyms = loadedRows.map(r => r.symbol);
+        fetch('/api/prices', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbols: currentSyms })
+        })
+        .then(r => r.json())
+        .then(rows => {
+            loadedRows = rows;
+            render();
+            document.getElementById('msg').innerText = 'Updated ' + new Date().toLocaleTimeString();
+        });
+    }
+}, 15000);
+
+    
 </script>
 </body>
 </html>
