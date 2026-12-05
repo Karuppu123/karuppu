@@ -124,7 +124,8 @@ function render() {
         const del = `<td style="text-align:center"><button style="background:none;color:#94a3b8" onclick="remOne('${s.symbol}')">✕</button></td>`;
         if (s.price==='N/A') return `<tr style="color:#94a3b8">${chk}<td><b>${s.symbol}</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>${del}</tr>`;
         const isUp = s.change >= 0, sg = isUp ? '+' : '';
-        return `<tr>${chk}<td><b>${s.symbol}</b></td><td><b>₹${Number(s.price).toFixed(2)}</b></td><td style="color:#059669">₹${Number(s.day_high).toFixed(2)} (${s.high_pct}%)</td><td style="color:#e11d48">₹${Number(s.day_low).toFixed(2)} (${s.low_pct}%)</td><td><span class="${isUp?'up':'dn'}">${sg}${Number(s.change).toFixed(2)} (${sg}${s.pct_change}%)</span></td>${del}</tr>`;
+        
+            return `<tr>${chk}<td><b>${s.symbol}</b></td><td><b>₹${Number(s.price).toFixed(2)}</b></td><td style="color:#059669">₹${Number(s.day_high).toFixed(2)} (${s.high_pct}%)</td><td style="color:#e11d48">₹${Number(s.day_low).toFixed(2)} (${s.low_pct}%)</td><td><span class="${isUp?'up':'dn'}">${sg}${Number(s.change).toFixed(2)} (${sg}${s.pct_change}%)</span></td>${del}</tr>`;
     }).join('') : '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:24px">No stocks to display.</td></tr>';
 }
 
@@ -165,22 +166,7 @@ function cleanNA() {
     const bad = new Set(data.filter(x => x.price === 'N/A').map(x => x.symbol));
     list = list.filter(x => !bad.has(x)); save(); fetchPrices();
 }
-
-    function cleanNA() {
-    const bad = new Set(data.filter(x => x.price === 'N/A').map(x => x.symbol));
-    list = list.filter(x => !bad.has(x));
-    save();
-    fetchPrices();
-}
-
-    
-    function resetList() {
-    list = [...DEFAULTS];
-    sel.clear();
-    updSel();
-    save();
-    fetchPrices();
-}
+function resetList() { list = [...DEFAULTS]; sel.clear(); updSel(); save(); fetchPrices(); }
 
 async function uploadExcel() {
     const inp = document.getElementById('xlIn');
@@ -209,4 +195,3 @@ setInterval(fetchPrices, 30000);
 </script>
 </body>
 </html>
-
