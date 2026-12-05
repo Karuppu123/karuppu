@@ -44,7 +44,7 @@ def get_all_nse_symbols():
 
 def _fetch_one(sym):
     now = time.time()
-    if sym in PRICE_CACHE and now - PRICE_CACHE[sym]["t"] < 45:
+    if sym in PRICE_CACHE and now - PRICE_CACHE[sym]["t"] < 15:
         return PRICE_CACHE[sym]["d"]
     try:
         hist = yf.Ticker(f"{sym}.NS").history(period="5d")
