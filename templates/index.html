@@ -67,7 +67,7 @@
             <tbody id="tb"></tbody>
         </table>
     </div>
-    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 50 Stocks</button>
+    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 4000 Stocks</button>
 </div>
 <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
@@ -188,30 +188,12 @@ async function setMode(m) {
     }
 }
 
-async function fetchAllRemaining() {
-    scanningAll = true;
-    const msg = document.getElementById('msg');
-    try {
-        while (shownCount < filtered.length && (mode === 'high' || mode === 'low')) {
-            const nextBatch = filtered.slice(shownCount, shownCount + 250);
-            msg.innerText = 'Scanning all NSE stocks: ' + shownCount + ' / ' + filtered.length + '...';
-            const res = await fetch('/api/prices', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ symbols: nextBatch })
-            });
-            const rows = await res.json();
-            loadedRows = loadedRows.concat(rows);
-            shownCount += nextBatch.length;
-            render();
-        }
-        document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
-        msg.innerText = 'Scanned ' + shownCount + ' of ' + filtered.length + ' stocks - ' + new Date().toLocaleTimeString();
-    } catch (e) {
-        msg.innerText = 'Scan error: ' + e.message;
-    } finally {
-        scanningAll = false;
-    }
+function setMode(m) {
+    mode = m;
+    ['all', 'high', 'low'].forEach(k => {
+        document.getElementById('tab-' + k).className = (k === m) ? 'active' : '';
+    });
+    render();
 }
     
 
@@ -223,7 +205,7 @@ function onSearch() {
 async function loadBatch(reset) {
     const msg = document.getElementById('msg');
     if (reset) { shownCount = 0; loadedRows = []; }
-    const nextBatch = filtered.slice(shownCount, shownCount + 50);
+    const nextBatch = filtered.slice(shownCount, shownCount + 4000);
     if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
     msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
     try {
