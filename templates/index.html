@@ -195,25 +195,51 @@ function onSearch() {
 async function loadBatch(reset) {
     const msg = document.getElementById('msg');
     if (reset) { shownCount = 0; loadedRows = []; }
-    const nextBatch = filtered.slice(shownCount, shownCount + 4000);
+    const nextBatch = filtered.slice(shownCount, shownCount + 50);
     if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
-    msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
-    try {
-        const res = await fetch('/api/prices', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ symbols: nextBatch })
-        });
-        const rows = await res.json();
-        loadedRows = loadedRows.concat(rows);
-        shownCount += nextBatch.length;
-        render();
-        document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
-        msg.innerText = 'Loaded ' + shownCount + ' of ' + filtered.length + ' stocks - ' + new Date().toLocaleTimeString();
-    } catch (e) {
-        msg.innerText = 'Error: ' + e.message;
+
+    const startIdx = loadedRows.length;
+    nextBatch.forEach(sym => loadedRows.push({ symbol: sym, price: 'LOADING' }));
+    shownCount += nextBatch.length;
+    render();
+    document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
+
+    for (let i = 0; i < nextBatch.length; i++) {
+        const sym = nextBatch[i];
+        msg.innerText = 'Fetching ' + (startIdx + i + 1) + ' of ' + shownCount + ' (' + sym + ')...';
+        try {
+            const res = await fetch('/api/prices', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ symbols: [sym] })
+            });
+            const rows = await res.json();
+            if (rows && rows[0]) {
+                loadedRows[startIdx + i] = rows[0];
+                render();
+            }
+        } catch (e) {
+            loadedRows[startIdx + i] = { symbol: sym, price: 'N/A' };
+            render();
+        }
     }
+    msg.innerText = 'Loaded ' + shownCount + ' of ' + filtered.length + ' stocks - ' + new Date().toLocaleTimeString();
 }
+function getVisibleRows() {
+    let rows = [...loadedRows];
+    if (mode === 'high') {
+        return rows
+            .filter(r => r.price !== 'N/A' && r.price !== 'LOADING' && Number(r.pct || 0) > 0)
+            .sort((a, b) => Number(b.pct || 0) - Number(a.pct || 0));
+    }
+    if (mode === 'low') {
+        return rows
+            .filter(r => r.price !== 'N/A' && r.price !== 'LOADING' && Number(r.pct || 0) < 0)
+            .sort((a, b) => Number(a.pct || 0) - Number(b.pct || 0));
+    }
+    return rows;
+}
+    
 
   function render() {
     let rows = [...loadedRows];
@@ -229,8 +255,8 @@ async function loadBatch(reset) {
 
     document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
         const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
-        if (r.price === 'N/A') return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
-
+                if (r.price === 'LOADING') return '<tr style="color:#94a3b8"><td><b>' + r.symbol + '</b></td><td>Fetching...</td><td>-</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
+    
         const price = Number(r.price || 0);
         const chg = Number(r.change || 0);
         const pct = Number(r.pct || 0);
