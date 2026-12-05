@@ -163,4 +163,6 @@ function remOne(sym) { list = list.filter(x => x !== sym); sel.delete(sym); updS
 function removeSel() { list = list.filter(x => !sel.has(x)); sel.clear(); updSel(); save(); fetchPrices(); }
 function cleanNA() {
     const bad = new Set(data.filter(x => x.price === 'N/A').map(x => x.symbol));
+    list = list.filter(x => !bad.has(x)); save(); fetchPrices();
+}
     
