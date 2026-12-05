@@ -6,7 +6,7 @@
     <title>NSE All Stocks Live Price</title>
     <style>
         body { font-family: system-ui, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 12px; }
-        .box { max-width: 680px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        .box { max-width: 740px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
         h2 { margin: 0 0 4px; font-size: 20px; }
         #msg { margin: 0 0 12px; font-size: 12px; color: #64748b; }
         .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
@@ -61,6 +61,7 @@
                     <th>Value Diff</th>
                     <th>High - Curr</th>
                     <th>Curr - Low</th>
+                    <th>H - L Diff</th>
                     <th>Remove</th>
                 </tr>
             </thead>
@@ -70,7 +71,7 @@
     <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 50 Stocks</button>
 </div>
     
-<script>
+    <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
 let mode = 'all', sortMode = 'none';
 let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
@@ -190,14 +191,22 @@ function setMode(m) {
 }
 
 function cycleSort() {
-    const order = ['none', 'chg_desc', 'chg_asc', 'high_desc', 'low_desc'];
+    const order = ['none', 'chg_desc', 'chg_asc', 'open_desc', 'high_desc', 'low_desc', 'range_desc'];
     sortMode = order[(order.indexOf(sortMode) + 1) % order.length];
     updateSortLabel();
     render();
 }
 
 function updateSortLabel() {
-    const labels = { none: 'Sort: Default', chg_desc: 'Sort: Value Diff High', chg_asc: 'Sort: Value Diff Low', high_desc: 'Sort: High - Curr', low_desc: 'Sort: Curr - Low' };
+    const labels = {
+        none: 'Sort: Default',
+        chg_desc: 'Sort: Value Diff High',
+        chg_asc: 'Sort: Value Diff Low',
+        open_desc: 'Sort: Open Diff High',
+        high_desc: 'Sort: High - Curr',
+        low_desc: 'Sort: Curr - Low',
+        range_desc: 'Sort: H - L Diff'
+    };
     document.getElementById('sort-btn').innerText = labels[sortMode];
 }
 
@@ -235,18 +244,23 @@ function render() {
     if (mode === 'low') rows = rows.filter(r => r.price !== 'N/A' && r.change < 0);
     if (sortMode === 'chg_desc') rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.change) - (a.price === 'N/A' ? -999999 : a.change));
     else if (sortMode === 'chg_asc') rows.sort((a, b) => (a.price === 'N/A' ? 999999 : a.change) - (b.price === 'N/A' ? 999999 : b.change));
+    else if (sortMode === 'open_desc') rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_open) - (a.price === 'N/A' ? -999999 : a.from_open));
     else if (sortMode === 'high_desc') rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_high) - (a.price === 'N/A' ? -999999 : a.from_high));
     else if (sortMode === 'low_desc') rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_low) - (a.price === 'N/A' ? -999999 : a.from_low));
+    else if (sortMode === 'range_desc') rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.day_range) - (a.price === 'N/A' ? -999999 : a.day_range));
 
     document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
         const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
-        if (r.price === 'N/A') return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
+        if (r.price === 'N/A') return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
         const up = r.change >= 0, sign = up ? '+' : '';
-        return '<tr><td><b>' + r.symbol + '</b></td><td><b>' + r.price.toFixed(2) + '</b></td><td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td><td class="dn">-' + r.from_high.toFixed(2) + '<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td><td class="up">+' + r.from_low.toFixed(2) + '<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td>' + delCell + '</tr>';
-    }).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
+        const openSign = r.from_open >= 0 ? '+' : '';
+        return '<tr><td><b>' + r.symbol + '</b></td><td><b>' + r.price.toFixed(2) + '</b><span class="sub">Open: ' + openSign + r.from_open.toFixed(2) + '</span></td><td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td><td class="dn">-' + r.from_high.toFixed(2) + '<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td><td class="up">+' + r.from_low.toFixed(2) + '<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td><td><b>' + r.day_range.toFixed(2) + '</b></td>' + delCell + '</tr>';
+    }).join('') : '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
 }
 
 init();
 </script>
 </body>
 </html>
+
+
