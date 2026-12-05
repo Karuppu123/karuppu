@@ -10,9 +10,10 @@
         h2 { margin: 0 0 4px; font-size: 20px; }
         #msg { margin: 0 0 12px; font-size: 12px; color: #64748b; }
         .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-        input { flex: 1; min-width: 140px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+        input { flex: 1; min-width: 120px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
         button { padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; }
         .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+        .add-btn { background: #059669; color: #fff; border-color: #059669; }
         .active { background: #0f172a; color: #fff; border-color: #0f172a; }
         .tbl-wrap { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
@@ -31,7 +32,12 @@
     <p id="msg">Loading NSE stock list...</p>
 
     <div class="row">
-        <input id="q" type="text" placeholder="Search any NSE symbol..." oninput="onSearch()">
+        <input id="addIn" type="text" placeholder="Add symbol e.g. ZOMATO" onkeydown="if(event.key==='Enter')addSymbol()">
+        <button class="add-btn" onclick="addSymbol()">+ Add</button>
+    </div>
+
+    <div class="row">
+        <input id="q" type="text" placeholder="Search symbol..." oninput="onSearch()">
         <button class="primary" onclick="loadBatch(true)">Refresh</button>
     </div>
 
@@ -61,12 +67,28 @@
 <script>
 let allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
 let mode = 'all', sortMode = 'none';
+let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
 
 async function init() {
     const res = await fetch('/api/symbols');
-    allSyms = await res.json();
+    const serverSyms = await res.json();
+    allSyms = Array.from(new Set([...customSyms, ...serverSyms]));
     document.getElementById('cnt').innerText = allSyms.length;
     filtered = [...allSyms];
+    loadBatch(true);
+}
+
+function addSymbol() {
+    const inp = document.getElementById('addIn');
+    const sym = inp.value.trim().toUpperCase().replace('.NS', '');
+    if (!sym) return;
+    customSyms = [sym, ...customSyms.filter(s => s !== sym)];
+    localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
+    allSyms = [sym, ...allSyms.filter(s => s !== sym)];
+    document.getElementById('cnt').innerText = allSyms.length;
+    document.getElementById('q').value = '';
+    filtered = [...allSyms];
+    inp.value = '';
     loadBatch(true);
 }
 
