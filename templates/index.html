@@ -72,11 +72,9 @@
 <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
 let mode = 'all';
-let fetchRunId = 0;
 let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
 let hiddenSyms = JSON.parse(localStorage.getItem('nse_hidden_syms') || '[]');
-let showCustomOnly = JSON.parse(localStorage.getItem('nse_custom_only') || 'false');
-    
+
 async function init() {
     const res = await fetch('/api/symbols');
     serverSyms = await res.json();
@@ -92,29 +90,19 @@ function rebuildList() {
     filtered = term ? allSyms.filter(s => s.includes(term)) : [...allSyms];
 }
 
-
 function addSymbol() {
     const inp = document.getElementById('addIn');
     const sym = inp.value.trim().toUpperCase().replace('.NS', '');
     if (!sym) return;
-
     hiddenSyms = hiddenSyms.filter(s => s !== sym);
     localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
-
-    // Add to top of your list without deleting previous stocks
     customSyms = [sym, ...customSyms.filter(s => s !== sym)];
     localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
-
-    // Keep dashboard focused on your custom/uploaded list
-    showCustomOnly = true;
-    localStorage.setItem('nse_custom_only', 'true');
-
     document.getElementById('q').value = '';
     inp.value = '';
     rebuildList();
     loadBatch(true);
 }
-    
 
 async function uploadExcel() {
     const inp = document.getElementById('xlIn');
@@ -141,8 +129,7 @@ async function uploadExcel() {
     }
     inp.value = '';
 }
-localStorage.setItem('nse_custom_only', 'true');
-    
+
 async function exportExcel() {
     if (!loadedRows.length) {
         document.getElementById('msg').innerText = 'No loaded stocks to export.';
@@ -184,14 +171,12 @@ function removeStock(sym) {
 }
 
 function resetRemoved() {
-    showCustomOnly = false;
-    localStorage.setItem('nse_custom_only', 'false');
     hiddenSyms = [];
     localStorage.removeItem('nse_hidden_syms');
     rebuildList();
     loadBatch(true);
 }
-    
+
 
 function setMode(m) {
     mode = m;
@@ -208,81 +193,27 @@ function onSearch() {
 }
 
 async function loadBatch(reset) {
-    const currentRun = ++fetchRunId;
-    if (reset) {
-        shownCount = 0;
-        // Only clear rows that are no longer in filtered list
-        const validSet = new Set(filtered);
-        loadedRows = loadedRows.filter(r => validSet.has(r.symbol));
+    const msg = document.getElementById('msg');
+    if (reset) { shownCount = 0; loadedRows = []; }
+    const nextBatch = filtered.slice(shownCount, shownCount + 4000);
+    if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
+    msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
+    try {
+        const res = await fetch('/api/prices', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbols: nextBatch })
+        });
+        const rows = await res.json();
+        loadedRows = loadedRows.concat(rows);
+        shownCount += nextBatch.length;
         render();
+        document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
+        msg.innerText = 'Loaded ' + shownCount + ' of ' + filtered.length + ' stocks - ' + new Date().toLocaleTimeString();
+    } catch (e) {
+        msg.innerText = 'Error: ' + e.message;
     }
-
-    const PAGE_SIZE = 4000;
-    const CHUNK_SIZE = 250;
-    const CONCURRENCY = 5;
-
-    const targetBatch = filtered.slice(shownCount, shownCount + PAGE_SIZE);
-    if (!targetBatch.length) {
-        loadedRows = [];
-        render();
-        document.getElementById('msg').innerText = 'No symbols in list. Add a symbol or upload Excel.';
-        return;
-    }
-
-    shownCount += targetBatch.length;
-    document.getElementById('moreBtn').style.display = 'none';
-
-    const chunks = [];
-    for (let i = 0; i < targetBatch.length; i += CHUNK_SIZE) {
-        chunks.push(targetBatch.slice(i, i + CHUNK_SIZE));
-    }
-
-    // Map existing rows by symbol so prices update in-place without flickering or dropping
-    const rowMap = new Map(loadedRows.map(r => [r.symbol, r]));
-    let completed = 0;
-    let index = 0;
-
-    async function worker() {
-        while (index < chunks.length) {
-            if (currentRun !== fetchRunId) return;
-            const chunk = chunks[index++];
-            try {
-                const res = await fetch('/api/quotes', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ symbols: chunk })
-                });
-                const data = await res.json();
-                if (currentRun !== fetchRunId) return;
-                if (Array.isArray(data)) {
-                    data.forEach(item => rowMap.set(item.symbol, item));
-                    loadedRows = filtered.map(s => rowMap.get(s)).filter(Boolean);
-                }
-            } catch (e) {
-                console.error(e);
-            }
-            completed++;
-            document.getElementById('msg').innerText =
-                `Updating ${loadedRows.length} stocks (${completed}/${chunks.length})...`;
-        }
-    }
-
-    await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
-
-    if (currentRun !== fetchRunId) return;
-    render();
-    document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
-    document.getElementById('msg').innerText =
-        `Showing ${loadedRows.length} stocks • Live updated ${new Date().toLocaleTimeString()}`;
 }
-
-// Auto-refresh live prices every 15 seconds when viewing custom/uploaded stocks
-setInterval(() => {
-    if (showCustomOnly && filtered.length > 0 && filtered.length <= 200) {
-        loadBatch(true);
-    }
-}, 15000);
-    
 
   function render() {
     let rows = [...loadedRows];
