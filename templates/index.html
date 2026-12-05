@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NSE Live Price</title>
+    <title>NSE All Stocks Live Price</title>
     <style>
-        body { font-family: system-ui, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 16px; }
-        .box { max-width: 520px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+        body { font-family: system-ui, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 14px; }
+        .box { max-width: 560px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
         h2 { margin: 0 0 4px; font-size: 20px; }
         #msg { margin: 0 0 12px; font-size: 12px; color: #64748b; }
-        .row { display: flex; gap: 6px; margin-bottom: 14px; }
+        .row { display: flex; gap: 6px; margin-bottom: 12px; }
         input { flex: 1; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
         button { padding: 8px 14px; border: none; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
         table { width: 100%; border-collapse: collapse; font-size: 15px; }
@@ -17,15 +17,16 @@
         th:first-child, td:first-child { text-align: left; }
         .up { color: #059669; font-weight: 600; }
         .dn { color: #dc2626; font-weight: 600; }
+        .more { width: 100%; margin-top: 12px; background: #f8fafc; color: #1e293b; border: 1px solid #cbd5e1; }
     </style>
 </head>
 <body>
 <div class="box">
-    <h2>NSE Live Price</h2>
-    <p id="msg">Loading...</p>
+    <h2>NSE All Stocks (<span id="cnt">0</span>)</h2>
+    <p id="msg">Loading NSE stock list...</p>
     <div class="row">
-        <input id="in" type="text" placeholder="Symbol e.g. TATAMOTORS" onkeydown="if(event.key==='Enter')add()">
-        <button onclick="add()">Add</button>
+        <input id="q" type="text" placeholder="Search any NSE symbol..." oninput="onSearch()">
+        <button onclick="loadBatch(true)">Refresh</button>
     </div>
     <table>
         <thead>
@@ -33,64 +34,72 @@
                 <th>Symbol</th>
                 <th>Live Price</th>
                 <th>Increase / Decrease</th>
-                <th></th>
             </tr>
         </thead>
         <tbody id="tb"></tbody>
     </table>
+    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 50 Stocks</button>
 </div>
 <script>
-let list = JSON.parse(localStorage.getItem('nse_simple') || 'null') || ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK'];
-const save = () => localStorage.setItem('nse_simple', JSON.stringify(list));
+let allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
 
-function add() {
-    const el = document.getElementById('in');
-    const s = el.value.trim().toUpperCase().replace('.NS', '');
-    if (s && !list.includes(s)) { list.unshift(s); save(); }
-    el.value = '';
-    load();
+async function init() {
+    const res = await fetch('/api/symbols');
+    allSyms = await res.json();
+    document.getElementById('cnt').innerText = allSyms.length;
+    filtered = [...allSyms];
+    loadBatch(true);
 }
 
-function del(s) {
-    list = list.filter(x => x !== s);
-    save();
-    load();
+function onSearch() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+        const term = document.getElementById('q').value.trim().toUpperCase();
+        filtered = term ? allSyms.filter(s => s.includes(term)) : [...allSyms];
+        loadBatch(true);
+    }, 250);
 }
 
-async function load() {
+async function loadBatch(reset) {
     const msg = document.getElementById('msg');
-    const tb = document.getElementById('tb');
-    if (!list.length) { tb.innerHTML = ''; msg.innerText = 'No symbols.'; return; }
-    msg.innerText = 'Fetching NSE prices...';
+    if (reset) { shownCount = 0; loadedRows = []; }
+    const nextBatch = filtered.slice(shownCount, shownCount + 50);
+    if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
+
+    msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
     try {
         const res = await fetch('/api/prices', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ symbols: list })
+            body: JSON.stringify({ symbols: nextBatch })
         });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
         const rows = await res.json();
-        tb.innerHTML = rows.map(r => {
-            if (r.price === 'N/A') {
-                return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td><button style="background:none;color:#94a3b8" onclick="del(\'' + r.symbol + '\')">X</button></td></tr>';
-            }
-            const up = r.change >= 0;
-            const sign = up ? '+' : '';
-            return '<tr>' +
-                '<td><b>' + r.symbol + '</b></td>' +
-                '<td><b>' + r.price.toFixed(2) + '</b></td>' +
-                '<td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td>' +
-                '<td><button style="background:none;color:#94a3b8" onclick="del(\'' + r.symbol + '\')">X</button></td>' +
-                '</tr>';
-        }).join('');
-        msg.innerText = 'Updated: ' + new Date().toLocaleTimeString();
+        loadedRows = loadedRows.concat(rows);
+        shownCount += nextBatch.length;
+        render();
+        document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
+        msg.innerText = 'Showing ' + shownCount + ' of ' + filtered.length + ' NSE stocks - Updated ' + new Date().toLocaleTimeString();
     } catch (e) {
         msg.innerText = 'Error: ' + e.message;
     }
 }
 
-load();
-setInterval(load, 30000);
+function render() {
+    document.getElementById('tb').innerHTML = loadedRows.map(r => {
+        if (r.price === 'N/A') {
+            return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td></tr>';
+        }
+        const up = r.change >= 0;
+        const sign = up ? '+' : '';
+        return '<tr>' +
+            '<td><b>' + r.symbol + '</b></td>' +
+            '<td><b>' + r.price.toFixed(2) + '</b></td>' +
+            '<td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td>' +
+            '</tr>';
+    }).join('');
+}
+
+init();
 </script>
 </body>
 </html>
