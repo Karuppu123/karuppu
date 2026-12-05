@@ -29,6 +29,8 @@
         .sub { display: block; font-size: 11px; color: #64748b; font-weight: 400; }
         .more { width: 100%; margin-top: 12px; background: #f8fafc; font-size: 13px; }
     </style>
+    <script src="https://google.com" async defer></script>
+    
 </head>
 <body>
 <div class="box">
@@ -40,6 +42,8 @@
         <input id="xlIn" type="file" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel()">
         <button class="xl-btn" onclick="document.getElementById('xlIn').click()">Upload Excel</button>
         <button class="exp-btn" onclick="exportExcel()">Export Excel</button>
+<button class="exp-btn" style="background:#0f9d58;border-color:#0f9d58;" onclick="saveToDrive()">Save to Drive</button>
+        
     </div>
     <div class="row">
         <input id="q" type="text" placeholder="Search symbol..." oninput="onSearch()">
@@ -74,7 +78,76 @@ let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [
 let mode = 'all';
 let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
 let hiddenSyms = JSON.parse(localStorage.getItem('nse_hidden_syms') || '[]');
+const CLIENT_ID = 'AKfycbxYYZUVgBDEMug4EeLMGYHp3AjRJumduTVl5dQ7vcbseqeiNqwid0GKrsLrbD5vjSRW';
+const SCOPES = 'https://googleapis.com';
+let tokenClient;
 
+window.onload = () => {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: SCOPES,
+        callback: '' // defined dynamically below
+    });
+};
+
+async function saveToDrive() {
+    if (!loadedRows.length) {
+        document.getElementById('msg').innerText = 'No loaded stocks to export.';
+        return;
+    }
+
+    tokenClient.callback = async (resp) => {
+        if (resp.error !== undefined) {
+            document.getElementById('msg').innerText = 'Google Login Error: ' + resp.error;
+            return;
+        }
+        await uploadBlobToDrive(resp.access_token);
+    };
+
+    // Prompts the user to select their Google Account
+    tokenClient.requestAccessToken({ prompt: 'consent' });
+}
+
+async function uploadBlobToDrive(accessToken) {
+    document.getElementById('msg').innerText = 'Generating & uploading to Google Drive...';
+    try {
+        // 1. Fetch the Excel file from your backend
+        const res = await fetch('/api/export-excel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows: loadedRows })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const excelBlob = await res.blob();
+
+        // 2. Prepare multipart upload for Google Drive API
+        const metadata = {
+            name: 'nse_watchlist_' + new Date().toISOString().slice(0,10) + '.xlsx',
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        };
+
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+        form.append('file', excelBlob);
+
+        // 3. Upload to Google Drive
+        const driveRes = await fetch('https://googleapis.com', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + accessToken },
+            body: form
+        });
+
+        const driveData = await driveRes.json();
+        if (driveData.id) {
+            document.getElementById('msg').innerText = 'Saved to Google Drive! File ID: ' + driveData.id;
+        } else {
+            throw new Error(driveData.error?.message || 'Upload failed');
+        }
+    } catch (e) {
+        document.getElementById('msg').innerText = 'Drive Upload Error: ' + e.message;
+    }
+}
+    
 async function init() {
     const res = await fetch('/api/symbols');
     serverSyms = await res.json();
