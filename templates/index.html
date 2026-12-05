@@ -70,16 +70,43 @@
     <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 4000 Stocks</button>
 </div>
 <script>
+const DRIVE_API_URL = "YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL";
+
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
 let mode = 'all';
-let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
-let hiddenSyms = JSON.parse(localStorage.getItem('nse_hidden_syms') || '[]');
+let customSyms = [];
+let hiddenSyms = [];
+
+localStorage.removeItem('nse_custom_syms');
+localStorage.removeItem('nse_hidden_syms');
 
 async function init() {
-    const res = await fetch('/api/symbols');
-    serverSyms = await res.json();
+    document.getElementById('msg').innerText = 'Loading symbols & Google Drive data...';
+    try {
+        const [symRes, driveRes] = await Promise.all([
+            fetch('/api/symbols'),
+            fetch(DRIVE_API_URL)
+        ]);
+        serverSyms = await symRes.json();
+        const driveData = await driveRes.json();
+        customSyms = driveData.customSyms || [];
+        hiddenSyms = driveData.hiddenSyms || [];
+    } catch (e) {
+        document.getElementById('msg').innerText = 'Drive load error: ' + e.message;
+    }
     rebuildList();
     loadBatch(true);
+}
+
+async function saveToDrive() {
+    try {
+        await fetch(DRIVE_API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ customSyms, hiddenSyms })
+        });
+    } catch (e) {
+        document.getElementById('msg').innerText = 'Drive save error: ' + e.message;
+    }
 }
 
 function rebuildList() {
@@ -90,18 +117,17 @@ function rebuildList() {
     filtered = term ? allSyms.filter(s => s.includes(term)) : [...allSyms];
 }
 
-function addSymbol() {
+async function addSymbol() {
     const inp = document.getElementById('addIn');
     const sym = inp.value.trim().toUpperCase().replace('.NS', '');
     if (!sym) return;
     hiddenSyms = hiddenSyms.filter(s => s !== sym);
-    localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
     customSyms = [sym, ...customSyms.filter(s => s !== sym)];
-    localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
     document.getElementById('q').value = '';
     inp.value = '';
     rebuildList();
     loadBatch(true);
+    await saveToDrive();
 }
 
 async function uploadExcel() {
@@ -115,12 +141,11 @@ async function uploadExcel() {
         const out = await res.json();
         if (out.symbols && out.symbols.length) {
             hiddenSyms = hiddenSyms.filter(s => !out.symbols.includes(s));
-            localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
             customSyms = Array.from(new Set([...out.symbols, ...customSyms]));
-            localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
             document.getElementById('q').value = '';
             rebuildList();
             loadBatch(true);
+            await saveToDrive();
         } else {
             document.getElementById('msg').innerText = 'No valid NSE symbols found in Excel.';
         }
@@ -158,25 +183,23 @@ async function exportExcel() {
     }
 }
 
-function removeStock(sym) {
+async function removeStock(sym) {
     customSyms = customSyms.filter(s => s !== sym);
-    localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
     if (!hiddenSyms.includes(sym)) {
         hiddenSyms.push(sym);
-        localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
     }
     loadedRows = loadedRows.filter(r => r.symbol !== sym);
     rebuildList();
     render();
+    await saveToDrive();
 }
 
-function resetRemoved() {
+async function resetRemoved() {
     hiddenSyms = [];
-    localStorage.removeItem('nse_hidden_syms');
     rebuildList();
     loadBatch(true);
+    await saveToDrive();
 }
-
 
 function setMode(m) {
     mode = m;
@@ -185,9 +208,9 @@ function setMode(m) {
     });
     render();
 }
-    
 
-function onSearch() {
+// Keep your original onSearch(), loadBatch(), render(), and init() below this line
+    function onSearch() {
     clearTimeout(timer);
     timer = setTimeout(() => { rebuildList(); loadBatch(true); }, 250);
 }
