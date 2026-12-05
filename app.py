@@ -23,6 +23,7 @@ app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
 SESSION = requests.Session()
 SESSION.headers.update({
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json,text/html,*/*",
     "Accept-Language": "en-US,en;q=0.9",
 })
 ADAPTER = HTTPAdapter(pool_connections=30, pool_maxsize=30)
@@ -53,32 +54,56 @@ def _format_row(sym, price, prev, high, low):
     }
 
 
+def _fetch_yahoo(sym):
+    url = f"https://yahoo.com{sym}.NS?interval=1d&range=1d"
+    resp = SESSION.get(url, timeout=5)
+    if resp.status_code != 200:
+        return None
+    result = resp.json().get("chart", {}).get("result")
+    if not result:
+        return None
+    meta = result[0].get("meta", {})
+    price = meta.get("regularMarketPrice")
+    if price is None:
+        return None
+    prev = meta.get("chartPreviousClose") or meta.get("previousClose") or price
+    high = meta.get("regularMarketDayHigh") or price
+    low = meta.get("regularMarketDayLow") or price
+    return _format_row(sym, price, prev, high, low)
+
+
+def _fetch_google(sym):
+    g_url = f"https://google.com{sym}:NSE"
+    resp = SESSION.get(g_url, timeout=5)
+    m_p = re.search(r'data-last-price="([0-9.]+)"', resp.text)
+    if not m_p:
+        return None
+    price = float(m_p.group(1))
+    m_c = re.search(r'Previous close</div><div[^>]*>₹?([0-9,.]+)', resp.text)
+    prev = float(m_c.group(1).replace(",", "")) if m_c else price
+    m_r = re.search(r'Day range</div><div[^>]*>₹?([0-9,.]+)\s*-\s*₹?([0-9,.]+)', resp.text)
+    if m_r:
+        low = float(m_r.group(1).replace(",", ""))
+        high = float(m_r.group(2).replace(",", ""))
+    else:
+        low, high = price, price
+    return _format_row(sym, price, prev, high, low)
+
+
 def fetch_stock(symbol):
     sym = symbol.replace(".NS", "").strip().upper()
     now = time.time()
     if sym in CACHE and now - CACHE[sym]["t"] < 55:
         return CACHE[sym]["d"]
 
-    try:
-        g_url = f"https://google.com{sym}:NSE"
-        resp = SESSION.get(g_url, timeout=6)
-        m_p = re.search(r'data-last-price="([0-9.]+)"', resp.text)
-        m_c = re.search(r'Previous close</div><div[^>]*>₹?([0-9,.]+)', resp.text)
-        if m_p:
-            price = float(m_p.group(1))
-            prev = float(m_c.group(1).replace(",", "")) if m_c else price
-            m_r = re.search(r'Day range</div><div[^>]*>₹?([0-9,.]+)\s*-\s*₹?([0-9,.]+)', resp.text)
-            if m_r:
-                low = float(m_r.group(1).replace(",", ""))
-                high = float(m_r.group(2).replace(",", ""))
-            else:
-                low, high = price, price
-            data = _format_row(sym, price, prev, high, low)
-            CACHE[sym] = {"t": now, "d": data}
-            return data
-        logging.error(f"{sym} failed -> Google HTTP {resp.status_code}")
-    except Exception as e:
-        logging.error(f"{sym} failed -> Google:{e}")
+    for fetcher in (_fetch_yahoo, _fetch_google):
+        try:
+            data = fetcher(sym)
+            if data:
+                CACHE[sym] = {"t": now, "d": data}
+                return data
+        except Exception as e:
+            logging.error(f"{sym} failed -> {fetcher.__name__}: {e}")
 
     data = {
         "symbol": sym,
@@ -102,7 +127,9 @@ def index():
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
     symbols = (request.json or {}).get("symbols", [])
-    with ThreadPoolExecutor(max_workers=20) as ex:
+    if not symbols:
+        return jsonify([])
+    with ThreadPoolExecutor(max_workers=10) as ex:
         results = list(ex.map(fetch_stock, symbols))
     return jsonify(results)
 
