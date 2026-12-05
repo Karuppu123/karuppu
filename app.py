@@ -2,6 +2,7 @@ import csv
 import io
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 import requests
 import openpyxl
 import yfinance as yf
@@ -41,23 +42,39 @@ def get_all_nse_symbols():
         pass
     return ALL_SYMBOLS or ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "BHARTIARTL", "ITC"]
 
-def _build_row(sym, closes, highs, lows):
-    price = float(closes.iloc[-1])
-    prev = float(closes.iloc[-2]) if len(closes) >= 2 else price
-    day_high = float(highs.iloc[-1]) if len(highs) >= 1 else price
-    day_low = float(lows.iloc[-1]) if len(lows) >= 1 else price
-    chg = round(price - prev, 2)
-    pct = round((chg / prev) * 100, 2) if prev else 0.0
-    return {
-        "symbol": sym,
-        "price": round(price, 2),
-        "change": chg,
-        "pct": pct,
-        "day_high": round(day_high, 2),
-        "day_low": round(day_low, 2),
-        "from_high": round(day_high - price, 2),
-        "from_low": round(price - day_low, 2),
-    }
+def _fetch_one(sym):
+    now = time.time()
+    if sym in PRICE_CACHE and now - PRICE_CACHE[sym]["t"] < 45:
+        return PRICE_CACHE[sym]["d"]
+    try:
+        hist = yf.Ticker(f"{sym}.NS").history(period="5d")
+        closes = hist["Close"].dropna()
+        if len(closes) >= 1:
+            price = float(closes.iloc[-1])
+            prev = float(closes.iloc[-2]) if len(closes) >= 2 else price
+            highs = hist["High"].dropna()
+            lows = hist["Low"].dropna()
+            day_high = float(highs.iloc[-1]) if len(highs) >= 1 else price
+            day_low = float(lows.iloc[-1]) if len(lows) >= 1 else price
+            chg = round(price - prev, 2)
+            pct = round((chg / prev) * 100, 2) if prev else 0.0
+            row = {
+                "symbol": sym,
+                "price": round(price, 2),
+                "change": chg,
+                "pct": pct,
+                "day_high": round(day_high, 2),
+                "day_low": round(day_low, 2),
+                "from_high": round(day_high - price, 2),
+                "from_low": round(price - day_low, 2),
+            }
+            PRICE_CACHE[sym] = {"t": now, "d": row}
+            return row
+    except Exception:
+        pass
+    row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "from_high": 0, "from_low": 0}
+    PRICE_CACHE[sym] = {"t": now, "d": row}
+    return row
 
 @app.route("/")
 def index():
@@ -70,48 +87,11 @@ def api_symbols():
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
     symbols = [s.strip().upper().replace(".NS", "") for s in (request.json or {}).get("symbols", []) if s.strip()]
-    now = time.time()
-    out = {}
-    to_fetch = []
-
-    for sym in symbols:
-        if sym in PRICE_CACHE and now - PRICE_CACHE[sym]["t"] < 45:
-            out[sym] = PRICE_CACHE[sym]["d"]
-        else:
-            to_fetch.append(sym)
-
-    if to_fetch:
-        tickers = " ".join(f"{s}.NS" for s in to_fetch)
-        try:
-            df = yf.download(tickers, period="5d", interval="1d", group_by="ticker", progress=False, threads=True)
-            for sym in to_fetch:
-                try:
-                    sub = df[f"{sym}.NS"] if len(to_fetch) > 1 else df
-                    closes = sub["Close"].dropna()
-                    if len(closes) >= 1:
-                        row = _build_row(sym, closes, sub["High"].dropna(), sub["Low"].dropna())
-                        PRICE_CACHE[sym] = {"t": now, "d": row}
-                        out[sym] = row
-                except Exception:
-                    pass
-        except Exception:
-            pass
-
-        for sym in to_fetch:
-            if sym not in out:
-                try:
-                    hist = yf.Ticker(f"{sym}.NS").history(period="5d")
-                    closes = hist["Close"].dropna()
-                    if len(closes) >= 1:
-                        row = _build_row(sym, closes, hist["High"].dropna(), hist["Low"].dropna())
-                    else:
-                        row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "from_high": 0, "from_low": 0}
-                except Exception:
-                    row = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "from_high": 0, "from_low": 0}
-                PRICE_CACHE[sym] = {"t": now, "d": row}
-                out[sym] = row
-
-    return jsonify([out[s] for s in symbols])
+    if not symbols:
+        return jsonify([])
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        results = list(ex.map(_fetch_one, symbols))
+    return jsonify(results)
 
 @app.route("/api/parse-excel", methods=["POST"])
 def api_parse_excel():
