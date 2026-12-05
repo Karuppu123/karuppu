@@ -33,27 +33,23 @@
 <div class="box">
     <h2>NSE All Stocks (<span id="cnt">0</span>)</h2>
     <p id="msg">Loading NSE stock list...</p>
-
     <div class="row">
-        <input id="addIn" type="text" placeholder="Add symbol e.g. TATAMOTORS" onkeydown="if(event.key==='Enter')addSymbol()">
+        <input id="addIn" type="text" placeholder="Add symbol e.g. WIPRO" onkeydown="if(event.key==='Enter')addSymbol()">
         <button class="add-btn" onclick="addSymbol()">+ Add</button>
         <input id="xlIn" type="file" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel()">
         <button class="xl-btn" onclick="document.getElementById('xlIn').click()">Upload Excel</button>
     </div>
-
     <div class="row">
         <input id="q" type="text" placeholder="Search symbol..." oninput="onSearch()">
         <button class="primary" onclick="loadBatch(true)">Refresh</button>
         <button onclick="resetRemoved()">Reset List</button>
     </div>
-
     <div class="row">
         <button id="tab-all" class="active" onclick="setMode('all')">All</button>
-        <button id="tab-high" onclick="setMode('high')">High (+ Diff)</button>
+        <button id="tab-high" class="active" onclick="setMode('high')">High (+ Diff)</button>
         <button id="tab-low" onclick="setMode('low')">Low (- Diff)</button>
         <button id="sort-btn" onclick="cycleSort()">Sort: Default</button>
     </div>
-
     <div class="tbl-wrap">
         <table>
             <thead>
@@ -170,22 +166,13 @@ function cycleSort() {
 }
 
 function updateSortLabel() {
-    const labels = {
-        none: 'Sort: Default',
-        chg_desc: 'Sort: Value Diff High',
-        chg_asc: 'Sort: Value Diff Low',
-        high_desc: 'Sort: High - Curr',
-        low_desc: 'Sort: Curr - Low'
-    };
+    const labels = { none: 'Sort: Default', chg_desc: 'Sort: Value Diff High', chg_asc: 'Sort: Value Diff Low', high_desc: 'Sort: High - Curr', low_desc: 'Sort: Curr - Low' };
     document.getElementById('sort-btn').innerText = labels[sortMode];
 }
 
 function onSearch() {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-        rebuildList();
-        loadBatch(true);
-    }, 250);
+    timer = setTimeout(() => { rebuildList(); loadBatch(true); }, 250);
 }
 
 async function loadBatch(reset) {
@@ -193,7 +180,6 @@ async function loadBatch(reset) {
     if (reset) { shownCount = 0; loadedRows = []; }
     const nextBatch = filtered.slice(shownCount, shownCount + 50);
     if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
-
     msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
     try {
         const res = await fetch('/api/prices', {
@@ -216,32 +202,16 @@ function render() {
     let rows = [...loadedRows];
     if (mode === 'high') rows = rows.filter(r => r.price !== 'N/A' && r.change > 0);
     if (mode === 'low') rows = rows.filter(r => r.price !== 'N/A' && r.change < 0);
-
-    if (sortMode === 'chg_desc') {
-        rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.change) - (a.price === 'N/A' ? -999999 : a.change));
-    } else if (sortMode === 'chg_asc') {
-        rows.sort((a, b) => (a.price === 'N/A' ? 999999 : a.change) - (b.price === 'N/A' ? 999999 : b.change));
-    } else if (sortMode === 'high_desc') {
-        rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_high) - (a.price === 'N/A' ? -999999 : a.from_high));
-    } else if (sortMode === 'low_desc') {
-        rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_low) - (a.price === 'N/A' ? -999999 : a.from_low));
-    }
+    if (sortMode === 'chg_desc') rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.change) - (a.price === 'N/A' ? -999999 : a.change));
+    else if (sortMode === 'chg_asc') rows.sort((a, b) => (a.price === 'N/A' ? 999999 : a.change) - (b.price === 'N/A' ? 999999 : b.change));
+    else if (sortMode === 'high_desc') rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_high) - (a.price === 'N/A' ? -999999 : a.from_high));
+    else if (sortMode === 'low_desc') rows.sort((a, b) => (b.price === 'N/A' ? -999999 : b.from_low) - (a.price === 'N/A' ? -999999 : a.from_low));
 
     document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
         const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
-                if (r.price === 'N/A') {
-            return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
-        }
-        const up = r.change >= 0;
-        const sign = up ? '+' : '';
-        return '<tr>' +
-            '<td><b>' + r.symbol + '</b></td>' +
-            '<td><b>' + r.price.toFixed(2) + '</b></td>' +
-            '<td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td>' +
-            '<td class="dn">-' + r.from_high.toFixed(2) + '<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td>' +
-            '<td class="up">+' + r.from_low.toFixed(2) + '<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td>' +
-            delCell +
-            '</tr>';
+        if (r.price === 'N/A') return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
+        const up = r.change >= 0, sign = up ? '+' : '';
+        return '<tr><td><b>' + r.symbol + '</b></td><td><b>' + r.price.toFixed(2) + '</b></td><td class="' + (up ? 'up' : 'dn') + '">' + sign + r.change.toFixed(2) + ' (' + sign + r.pct.toFixed(2) + '%)</td><td class="dn">-' + r.from_high.toFixed(2) + '<span class="sub">H: ' + r.day_high.toFixed(2) + '</span></td><td class="up">+' + r.from_low.toFixed(2) + '<span class="sub">L: ' + r.day_low.toFixed(2) + '</span></td>' + delCell + '</tr>';
     }).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
 }
 
@@ -249,5 +219,7 @@ init();
 </script>
 </body>
 </html>
+
+
 
     
