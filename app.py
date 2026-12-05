@@ -26,7 +26,7 @@ SESSION.headers.update({
     "Accept": "application/json,text/html,*/*",
     "Accept-Language": "en-US,en;q=0.9",
 })
-ADAPTER = HTTPAdapter(pool_connections=30, pool_maxsize=30)
+ADAPTER = HTTPAdapter(pool_connections=20, pool_maxsize=20)
 SESSION.mount("https://", ADAPTER)
 
 CACHE = {}
@@ -129,7 +129,7 @@ def api_prices():
     symbols = (request.json or {}).get("symbols", [])
     if not symbols:
         return jsonify([])
-    with ThreadPoolExecutor(max_workers=10) as ex:
+    with ThreadPoolExecutor(max_workers=8) as ex:
         results = list(ex.map(fetch_stock, symbols))
     return jsonify(results)
 
@@ -171,4 +171,3 @@ def view_logs():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
-    
