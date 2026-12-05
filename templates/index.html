@@ -165,6 +165,15 @@ function cleanNA() {
     const bad = new Set(data.filter(x => x.price === 'N/A').map(x => x.symbol));
     list = list.filter(x => !bad.has(x)); save(); fetchPrices();
 }
+
+    function cleanNA() {
+    const bad = new Set(data.filter(x => x.price === 'N/A').map(x => x.symbol));
+    list = list.filter(x => !bad.has(x));
+    save();
+    fetchPrices();
+}
+
+    
     function resetList() {
     list = [...DEFAULTS];
     sel.clear();
