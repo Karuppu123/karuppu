@@ -197,7 +197,12 @@ function onSearch() {
     clearTimeout(timer);
     timer = setTimeout(() => { rebuildList(); loadBatch(true); }, 250);
 }
-
+function updateLoadedBadge(rows) {
+  const valid = rows.filter(r => r.price !== "N/A" && r.price !== null).length;
+  document.getElementById("loaded-count").textContent = valid;
+  document.getElementById("total-count").textContent = rows.length;
+}
+    
 async function loadBatch(reset) {
     const msg = document.getElementById('msg');
     if (reset) { shownCount = 0; loadedRows = []; }
