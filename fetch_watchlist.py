@@ -1,6 +1,6 @@
 import requests
 
-# Replace with your main production domain (e.g. "https://vercel.app") if Deployment Protection is active on preview URLs
+# Replace with your permanent production domain from Vercel -> Project -> Domains (e.g. "https://vercel.app")
 BASE_URL = "https://vercel.app"
 
 RAW_SYMBOLS = """
@@ -369,7 +369,7 @@ def main():
     print(f"Fetching live prices for {len(symbols)} symbols from {BASE_URL}...")
 
     all_rows = []
-    batch_size = 25  # Smaller batch size avoids Vercel serverless function timeouts
+    batch_size = 25
     for i in range(0, len(symbols), batch_size):
         batch = symbols[i : i + batch_size]
         print(f"Processing {i + 1} to {min(i + batch_size, len(symbols))}...")
