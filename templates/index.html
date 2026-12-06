@@ -108,7 +108,7 @@ function startAutoRefresh() {
         } else {
             loadBatch(true);
         }
-    }, 60000);
+    }, 30000);
 }
 
 function updateLiveStatus(isDone) {
@@ -133,7 +133,7 @@ async function loadBatch(reset) {
         renderTable();
     }
 
-    const pageLimit = 60000;
+    const pageLimit = 30000;
     const targetEnd = Math.min(shownCount + pageLimit, filtered.length);
     const toLoad = filtered.slice(shownCount, targetEnd);
     shownCount = targetEnd;
@@ -164,7 +164,7 @@ async function loadBatch(reset) {
             console.error('Chunk error:', e);
         }
     }
-    countdown = 60; // Reset 15-second countdown after full batch finishes
+    countdown = 30; // Reset 15-second countdown after full batch finishes
     updateLiveStatus(true);
 }
 
