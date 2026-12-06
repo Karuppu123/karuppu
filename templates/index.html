@@ -32,7 +32,7 @@
 </head>
 <body>
 <div class="box">
-    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 4000 Stocks</button>
+    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 1000 Stocks</button>
     <h2>NSE All Stocks (<span id="cnt">0</span>)</h2>
     <p id="msg">Loading NSE stock list...</p>
     <div class="row">
@@ -68,7 +68,7 @@
             <tbody id="tb"></tbody>
         </table>
     </div>
-    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 100 Stocks</button>
+    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 1000 Stocks</button>
 </div>
 <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
@@ -196,7 +196,7 @@ function onSearch() {
 async function loadBatch(reset) {
     const msg = document.getElementById('msg');
     if (reset) { shownCount = 0; loadedRows = []; }
-    const nextBatch = filtered.slice(shownCount, shownCount + 100);
+    const nextBatch = filtered.slice(shownCount, shownCount + 1000);
     if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
     msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
     try {
