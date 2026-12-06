@@ -67,7 +67,7 @@
             <tbody id="tb"></tbody>
         </table>
     </div>
-    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 4000 Stocks</button>
+    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 100 Stocks</button>
 </div>
 <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [], timer = null;
@@ -195,7 +195,7 @@ function onSearch() {
 async function loadBatch(reset) {
     const msg = document.getElementById('msg');
     if (reset) { shownCount = 0; loadedRows = []; }
-    const nextBatch = filtered.slice(shownCount, shownCount + 4000);
+    const nextBatch = filtered.slice(shownCount, shownCount + 100);
     if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
     msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
     try {
@@ -276,7 +276,7 @@ setInterval(() => {
             document.getElementById('msg').innerText = 'Updated ' + new Date().toLocaleTimeString();
         });
     }
-}, 15000);
+}, 30000);
 
     
 </script>
