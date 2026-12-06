@@ -8,6 +8,9 @@ import openpyxl
 import yfinance as yf
 from flask import Flask, render_template, jsonify, request, send_file
 
+# Fix read-only filesystem warning on Vercel
+yf.set_tz_cache_location("/tmp/py-yfinance")
+
 app = Flask(__name__)
 
 SESSION = requests.Session()
@@ -20,12 +23,13 @@ SYM_TIME = 0
 PRICE_CACHE = {}
 IGNORE_WORDS = {"SYMBOL", "SYMBOLS", "STOCK", "STOCKS", "TICKER", "NAME", "COMPANY", "SR", "NO", "S.NO", "SL"}
 
+
 def get_all_nse_symbols():
     global ALL_SYMBOLS, SYM_TIME
     if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
         return ALL_SYMBOLS
     try:
-        url = "https://nseindia.com" + "/content/equities/EQUITY_L.csv"
+        url = "https://nseindia.com"
         r = SESSION.get(url, timeout=8)
         if r.status_code == 200:
             reader = csv.DictReader(io.StringIO(r.text))
@@ -41,6 +45,7 @@ def get_all_nse_symbols():
     except Exception:
         pass
     return ALL_SYMBOLS or ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "BHARTIARTL", "ITC"]
+
 
 def _fetch_one(sym):
     now = time.time()
@@ -76,13 +81,16 @@ def _fetch_one(sym):
     PRICE_CACHE[sym] = {"t": now, "d": row}
     return row
 
+
 @app.route("/")
 def index():
     return render_template("index.html")
 
+
 @app.route("/api/symbols")
 def api_symbols():
     return jsonify(get_all_nse_symbols())
+
 
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
@@ -92,6 +100,7 @@ def api_prices():
     with ThreadPoolExecutor(max_workers=10) as ex:
         results = list(ex.map(_fetch_one, symbols))
     return jsonify(results)
+
 
 @app.route("/api/parse-excel", methods=["POST"])
 def api_parse_excel():
@@ -116,6 +125,7 @@ def api_parse_excel():
         return jsonify({"symbols": list(dict.fromkeys(syms))})
     except Exception as e:
         return jsonify({"symbols": [], "error": str(e)}), 400
+
 
 @app.route("/api/export-excel", methods=["POST"])
 def api_export_excel():
@@ -144,6 +154,7 @@ def api_export_excel():
         download_name="nse_watchlist.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
