@@ -32,6 +32,11 @@
 </head>
 <body>
 <div class="box">
+    <div id="load-status" style="font-weight: bold; margin: 10px 0; color: #0f172a;">
+  Loaded: <span id="loaded-count">0</span> / <span id="total-count">0</span> stocks
+  <span id="na-count" style="color: #dc2626; margin-left: 10px;"></span>
+    </div>
+    
     <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 1000 Stocks</button>
     <h2>NSE All Stocks (<span id="cnt">0</span>)</h2>
     <p id="msg">Loading NSE stock list...</p>
@@ -259,7 +264,61 @@ async function loadBatch(reset) {
             '</tr>';
     }).join('') : '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
 }
+async function fetchLivePrices(symbols) {
+  const uniqueSymbols = [...new Set(symbols.map(s => s.trim().toUpperCase()).filter(Boolean))];
+  const total = uniqueSymbols.length;
 
+  const loadedEl = document.getElementById("loaded-count");
+  const totalEl = document.getElementById("total-count");
+  const naEl = document.getElementById("na-count");
+
+  let loadedCount = 0;
+  let naCount = 0;
+  const allResults = [];
+
+  totalEl.textContent = total;
+  loadedEl.textContent = "0";
+  naEl.textContent = "(Fetching...)";
+
+  const batchSize = 25;
+  for (let i = 0; i < total; i += batchSize) {
+    const batch = uniqueSymbols.slice(i, i + batchSize);
+
+    try {
+      const res = await fetch("/api/prices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbols: batch })
+      });
+      const rows = await res.json();
+      allResults.push(...rows);
+
+      // Count valid prices vs N/A in this batch
+      for (const row of rows) {
+        if (row.price !== "N/A") {
+          loadedCount++;
+        } else {
+          naCount++;
+        }
+      }
+
+      // Update live counter on screen immediately
+      loadedEl.textContent = loadedCount;
+      naEl.textContent = naCount > 0 ? `(${naCount} N/A)` : "";
+
+      // Render rows progressively into your table as they arrive
+      renderTable(allResults);
+    } catch (err) {
+      console.error("Batch failed:", err);
+    }
+  }
+
+  if (naCount === 0) {
+    naEl.textContent = "✓ All loaded";
+    naEl.style.color = "#16a34a";
+  }
+}
+    
 
 init();
 setInterval(() => {
