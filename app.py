@@ -1,5 +1,6 @@
 import csv
 import io
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -8,8 +9,9 @@ import openpyxl
 import yfinance as yf
 from flask import Flask, render_template, jsonify, request, send_file
 
-# Fix read-only filesystem warning on Vercel
+os.makedirs("/tmp/py-yfinance", exist_ok=True)
 yf.set_tz_cache_location("/tmp/py-yfinance")
+
 
 app = Flask(__name__)
 
