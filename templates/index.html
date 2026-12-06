@@ -73,10 +73,9 @@
     </div>
     <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 200 Stocks</button>
 </div>
-
 <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [];
-let mode = 'all', fetchId = 0;
+let mode = 'all', fetchId = 0, countdown = 15, autoTimer = null;
 let customSyms = JSON.parse(localStorage.getItem('nse_custom_syms') || '[]');
 let hiddenSyms = JSON.parse(localStorage.getItem('nse_hidden_syms') || '[]');
 
@@ -85,6 +84,7 @@ async function init() {
         const res = await fetch('/api/symbols');
         serverSyms = await res.json();
         rebuildList();
+        startAutoRefresh();
         loadBatch(true);
     } catch (e) {
         document.getElementById('msg').innerText = 'Failed to load symbol list: ' + e.message;
@@ -99,15 +99,30 @@ function rebuildList() {
     filtered = term ? allSyms.filter(s => s.includes(term)) : [...allSyms];
 }
 
+function startAutoRefresh() {
+    if (autoTimer) clearInterval(autoTimer);
+    autoTimer = setInterval(() => {
+        if (countdown > 0) {
+            countdown--;
+            updateLiveStatus(true);
+        } else {
+            loadBatch(true);
+        }
+    }, 1000);
+}
+
 function updateLiveStatus(isDone) {
     const valid = loadedRows.filter(r => r.price !== 'N/A' && r.price !== null).length;
-    const na = loadedRows.length - valid;
+    const totalTarget = Math.min(shownCount || filtered.length, filtered.length);
     const timeStr = new Date().toLocaleTimeString();
-    const prefix = isDone ? 'Loaded' : 'Fetching... Loaded';
-    document.getElementById('msg').innerHTML =
-        `${prefix}: <span style="color:#059669">${valid}</span> / ${loadedRows.length} stocks` +
-        (na > 0 ? ` <span style="color:#dc2626">(${na} N/A)</span>` : '') +
-        ` &bull; ${timeStr}`;
+
+    if (!isDone) {
+        document.getElementById('msg').innerHTML =
+            `Fetching live: <span style="color:#059669">${valid}</span> / ${totalTarget} stocks &bull; ${timeStr}`;
+    } else {
+        document.getElementById('msg').innerHTML =
+            `Loaded <span style="color:#059669">${valid}</span> of ${filtered.length} stocks &bull; Next fetch in <b>${countdown}s</b> (${timeStr})`;
+    }
 }
 
 async function loadBatch(reset) {
@@ -118,7 +133,7 @@ async function loadBatch(reset) {
         renderTable();
     }
 
-    const pageLimit = 200;
+    const pageLimit = 1000;
     const targetEnd = Math.min(shownCount + pageLimit, filtered.length);
     const toLoad = filtered.slice(shownCount, targetEnd);
     shownCount = targetEnd;
@@ -130,7 +145,7 @@ async function loadBatch(reset) {
         return;
     }
 
-    const chunkSize = 40;
+    const chunkSize = 50;
     for (let i = 0; i < toLoad.length; i += chunkSize) {
         if (currentFetch !== fetchId) return;
         const chunk = toLoad.slice(i, i + chunkSize);
@@ -149,6 +164,7 @@ async function loadBatch(reset) {
             console.error('Chunk error:', e);
         }
     }
+    countdown = 15; // Reset 15-second countdown after full batch finishes
     updateLiveStatus(true);
 }
 
@@ -227,7 +243,6 @@ async function uploadExcel() {
             rebuildList();
             loadBatch(true);
         } else {
-
             document.getElementById('msg').innerText = 'No valid NSE symbols found in Excel.';
         }
     } catch (e) {
@@ -258,7 +273,7 @@ async function exportExcel() {
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
-        document.getElementById('msg').innerText = 'Exported ' + loadedRows.length + ' stock(s) to nse_watchlist.xlsx';
+        updateLiveStatus(true);
     } catch (e) {
         document.getElementById('msg').innerText = 'Export error: ' + e.message;
     }
@@ -273,7 +288,8 @@ function removeStock(sym) {
     }
     loadedRows = loadedRows.filter(r => r.symbol !== sym);
     rebuildList();
-    render();
+    renderTable();
+    updateLiveStatus(true);
 }
 
 function resetRemoved() {
@@ -283,166 +299,11 @@ function resetRemoved() {
     loadBatch(true);
 }
 
-
-function setMode(m) {
-    mode = m;
-    ['all', 'high', 'low'].forEach(k => {
-        document.getElementById('tab-' + k).className = (k === m) ? 'active' : '';
-    });
-    render();
-}
-    
-
-function onSearch() {
-    clearTimeout(timer);
-    timer = setTimeout(() => { rebuildList(); loadBatch(true); }, 250);
-}
-function updateLoadedBadge(rows) {
-  const valid = rows.filter(r => r.price !== "N/A" && r.price !== null).length;
-  document.getElementById("loaded-count").textContent = valid;
-  document.getElementById("total-count").textContent = rows.length;
-}
-    
-async function loadBatch(reset) {
-    const msg = document.getElementById('msg');
-    if (reset) { shownCount = 0; loadedRows = []; }
-    const nextBatch = filtered.slice(shownCount, shownCount + 1000);
-    if (!nextBatch.length) { render(); msg.innerText = 'No matching stocks.'; return; }
-    msg.innerText = 'Fetching prices (' + (shownCount + 1) + ' to ' + (shownCount + nextBatch.length) + ' of ' + filtered.length + ')...';
-    try {
-        const res = await fetch('/api/prices', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ symbols: nextBatch })
-        });
-        const rows = await res.json();
-        loadedRows = loadedRows.concat(rows);
-        shownCount += nextBatch.length;
-        render();
-        document.getElementById('moreBtn').style.display = shownCount < filtered.length ? 'block' : 'none';
-        msg.innerText = 'Loaded ' + shownCount + ' of ' + filtered.length + ' stocks - ' + new Date().toLocaleTimeString();
-    } catch (e) {
-        msg.innerText = 'Error: ' + e.message;
-    }
-}
-
-  function render() {
-    let rows = [...loadedRows];
-    if (mode === 'high') {
-        rows = rows
-            .filter(r => r.price !== 'N/A' && Number(r.pct || 0) > 0)
-            .sort((a, b) => Number(b.pct || 0) - Number(a.pct || 0));
-    } else if (mode === 'low') {
-        rows = rows
-            .filter(r => r.price !== 'N/A' && Number(r.pct || 0) < 0)
-            .sort((a, b) => Number(a.pct || 0) - Number(b.pct || 0));
-    }
-
-    document.getElementById('tb').innerHTML = rows.length ? rows.map(r => {
-        const delCell = '<td><button class="del-btn" onclick="removeStock(\'' + r.symbol + '\')">X</button></td>';
-        if (r.price === 'N/A') return '<tr><td><b>' + r.symbol + '</b></td><td>N/A</td><td>-</td><td>-</td><td>-</td><td>-</td>' + delCell + '</tr>';
-
-        const price = Number(r.price || 0);
-        const chg = Number(r.change || 0);
-        const pct = Number(r.pct || 0);
-        const fromOpen = Number(r.from_open || 0);
-        const fromOpenPct = Number(r.from_open_pct || 0);
-        const fromHigh = Number(r.from_high || 0);
-        const fromHighPct = Number(r.from_high_pct || 0);
-        const dayHigh = Number(r.day_high || 0);
-        const fromLow = Number(r.from_low || 0);
-        const fromLowPct = Number(r.from_low_pct || 0);
-        const dayLow = Number(r.day_low || 0);
-        const dayRange = Number(r.day_range || 0);
-        const dayRangePct = Number(r.day_range_pct || 0);
-
-        const up = chg >= 0, sign = up ? '+' : '';
-        const openSign = fromOpen >= 0 ? '+' : '';
-        return '<tr>' +
-            '<td><b>' + r.symbol + '</b></td>' +
-            '<td><b>' + price.toFixed(2) + '</b><span class="sub">Open: ' + openSign + fromOpen.toFixed(2) + ' (' + openSign + fromOpenPct.toFixed(2) + '%)</span></td>' +
-            '<td class="' + (up ? 'up' : 'dn') + '">' + sign + chg.toFixed(2) + ' (' + sign + pct.toFixed(2) + '%)</td>' +
-            '<td class="dn">-' + fromHigh.toFixed(2) + ' (-' + fromHighPct.toFixed(2) + '%)<span class="sub">H: ' + dayHigh.toFixed(2) + '</span></td>' +
-            '<td class="up">+' + fromLow.toFixed(2) + ' (+' + fromLowPct.toFixed(2) + '%)<span class="sub">L: ' + dayLow.toFixed(2) + '</span></td>' +
-            '<td><b>' + dayRange.toFixed(2) + '</b><span class="sub">' + dayRangePct.toFixed(2) + '%</span></td>' +
-            delCell +
-            '</tr>';
-    }).join('') : '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px">No stocks match this filter.</td></tr>';
-}
-async function fetchLivePrices(symbols) {
-  const uniqueSymbols = [...new Set(symbols.map(s => s.trim().toUpperCase()).filter(Boolean))];
-  const total = uniqueSymbols.length;
-
-  const loadedEl = document.getElementById("loaded-count");
-  const totalEl = document.getElementById("total-count");
-  const naEl = document.getElementById("na-count");
-
-  let loadedCount = 0;
-  let naCount = 0;
-  const allResults = [];
-
-  totalEl.textContent = total;
-  loadedEl.textContent = "0";
-  naEl.textContent = "(Fetching...)";
-
-  const batchSize = 25;
-  for (let i = 0; i < total; i += batchSize) {
-    const batch = uniqueSymbols.slice(i, i + batchSize);
-
-    try {
-      const res = await fetch("/api/prices", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ symbols: batch })
-      });
-      const rows = await res.json();
-      allResults.push(...rows);
-
-      // Count valid prices vs N/A in this batch
-      for (const row of rows) {
-        if (row.price !== "N/A") {
-          loadedCount++;
-        } else {
-          naCount++;
-        }
-      }
-
-      // Update live counter on screen immediately
-      loadedEl.textContent = loadedCount;
-      naEl.textContent = naCount > 0 ? `(${naCount} N/A)` : "";
-
-      // Render rows progressively into your table as they arrive
-      renderTable(allResults);
-    } catch (err) {
-      console.error("Batch failed:", err);
-    }
-  }
-
-  if (naCount === 0) {
-    naEl.textContent = "✓ All loaded";
-    naEl.style.color = "#16a34a";
-  }
-}
-    
-
 init();
-setInterval(() => {
-    if (!scanningAll && loadedRows.length && mode === 'all') {
-        const currentSyms = loadedRows.map(r => r.symbol);
-        fetch('/api/prices', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ symbols: currentSyms })
-        })
-        .then(r => r.json())
-        .then(rows => {
-            loadedRows = rows;
-            render();
-            document.getElementById('msg').innerText = 'Updated ' + new Date().toLocaleTimeString();
-        });
-    }
-}, 30000);
 
+
+            
+            
     
 </script>
 </body>
