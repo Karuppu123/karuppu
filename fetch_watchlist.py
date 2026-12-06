@@ -1,6 +1,7 @@
-from concurrent.futures import ThreadPoolExecutor
-import openpyxl
-import yfinance as yf
+import requests
+
+# Replace with your main production domain (e.g. "https://vercel.app") if Deployment Protection is active on preview URLs
+BASE_URL = "https://vercel.app"
 
 RAW_SYMBOLS = """
 HDFCBANK
@@ -363,70 +364,29 @@ MARKO
 """
 
 
-def fetch_one(sym):
-    try:
-        hist = yf.Ticker(f"{sym}.NS").history(period="5d")
-        closes = hist["Close"].dropna()
-        if len(closes) >= 1:
-            price = float(closes.iloc[-1])
-            prev = float(closes.iloc[-2]) if len(closes) >= 2 else price
-            highs = hist["High"].dropna()
-            lows = hist["Low"].dropna()
-            day_high = float(highs.iloc[-1]) if len(highs) >= 1 else price
-            day_low = float(lows.iloc[-1]) if len(lows) >= 1 else price
-            chg = round(price - prev, 2)
-            pct = round((chg / prev) * 100, 2) if prev else 0.0
-            return {
-                "symbol": sym,
-                "price": round(price, 2),
-                "change": chg,
-                "pct": pct,
-                "day_high": round(day_high, 2),
-                "from_high": round(day_high - price, 2),
-                "day_low": round(day_low, 2),
-                "from_low": round(price - day_low, 2),
-            }
-    except Exception:
-        pass
-    return {
-        "symbol": sym,
-        "price": "N/A",
-        "change": 0,
-        "pct": 0,
-        "day_high": 0,
-        "from_high": 0,
-        "day_low": 0,
-        "from_low": 0,
-    }
-
-
 def main():
     symbols = list(dict.fromkeys(s.strip().upper() for s in RAW_SYMBOLS.splitlines() if s.strip()))
-    print(f"Fetching prices for {len(symbols)} symbols directly from Yahoo Finance...")
+    print(f"Fetching live prices for {len(symbols)} symbols from {BASE_URL}...")
 
-    with ThreadPoolExecutor(max_workers=10) as ex:
-        rows = list(ex.map(fetch_one, symbols))
+    all_rows = []
+    batch_size = 25  # Smaller batch size avoids Vercel serverless function timeouts
+    for i in range(0, len(symbols), batch_size):
+        batch = symbols[i : i + batch_size]
+        print(f"Processing {i + 1} to {min(i + batch_size, len(symbols))}...")
+        resp = requests.post(f"{BASE_URL}/api/prices", json={"symbols": batch}, timeout=60)
+        resp.raise_for_status()
+        all_rows.extend(resp.json())
 
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "NSE Live Prices"
-    ws.append(["Symbol", "Live Price", "Value Diff", "Change %", "Day High", "High - Curr", "Day Low", "Curr - Low"])
+    valid_count = sum(1 for r in all_rows if r.get("price") != "N/A")
+    print(f"\nFetched valid prices for {valid_count}/{len(all_rows)} symbols.")
 
-    for r in rows:
-        ws.append([
-            r["symbol"],
-            r["price"],
-            r["change"],
-            r["pct"],
-            r["day_high"],
-            r["from_high"],
-            r["day_low"],
-            r["from_low"],
-        ])
+    print("Exporting to nse_watchlist.xlsx...")
+    export_resp = requests.post(f"{BASE_URL}/api/export-excel", json={"rows": all_rows}, timeout=30)
+    export_resp.raise_for_status()
 
-    wb.save("nse_watchlist.xlsx")
-    valid = sum(1 for r in rows if r["price"] != "N/A")
-    print(f"Done! Saved {valid}/{len(rows)} valid prices to nse_watchlist.xlsx")
+    with open("nse_watchlist.xlsx", "wb") as f:
+        f.write(export_resp.content)
+    print("Saved successfully to nse_watchlist.xlsx!")
 
 
 if __name__ == "__main__":
