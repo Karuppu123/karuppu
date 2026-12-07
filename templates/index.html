@@ -71,7 +71,7 @@
             <tbody id="tb"></tbody>
         </table>
     </div>
-    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 200 Stocks</button>
+    <button id="moreBtn" class="more" style="display:none" onclick="loadBatch(false)">Load Next 1000 Stocks</button>
 </div>
 <script>
 let serverSyms = [], allSyms = [], filtered = [], shownCount = 0, loadedRows = [];
@@ -108,7 +108,7 @@ function startAutoRefresh() {
         } else {
             loadBatch(true);
         }
-    }, 30000);
+    }, 1000);
 }
 
 function updateLiveStatus(isDone) {
@@ -133,7 +133,7 @@ async function loadBatch(reset) {
         renderTable();
     }
 
-    const pageLimit = 30000;
+    const pageLimit = 1000;
     const targetEnd = Math.min(shownCount + pageLimit, filtered.length);
     const toLoad = filtered.slice(shownCount, targetEnd);
     shownCount = targetEnd;
@@ -164,7 +164,7 @@ async function loadBatch(reset) {
             console.error('Chunk error:', e);
         }
     }
-    countdown = 30; // Reset 15-second countdown after full batch finishes
+    countdown = 15; // Reset 15-second countdown after full batch finishes
     updateLiveStatus(true);
 }
 
