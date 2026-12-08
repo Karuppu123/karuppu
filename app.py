@@ -4,6 +4,7 @@ import io
 import os
 import time
 import requests
+from flask import Response
 import openpyxl
 import yfinance as yf
 from flask import Flask, render_template, jsonify, request, send_file, Response
@@ -325,23 +326,49 @@ def api_export_excel():
         download_name="nse_filtered_watchlist.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
+
 @app.route("/manifest.json")
 def manifest():
     return jsonify({
-        "name": "NSE Live Screener",
-        "short_name": "NSE Screener",
+        "name": "NSE Live Watchlist",
+        "short_name": "NSE Watchlist",
+        "description": "Real-time NSE & BSE stock watchlist and portfolio tracker",
         "start_url": "/",
         "display": "standalone",
         "background_color": "#0f172a",
-        "theme_color": "#2563eb",
+        "theme_color": "#0f172a",
+        "orientation": "portrait",
         "icons": [
             {
-                "src": "https://flaticon.com",
-                "sizes": "512x512",
-                "type": "image/png"
+                "src": "/icon.svg",
+                "sizes": "any",
+                "type": "image/svg+xml",
+                "purpose": "any maskable"
             }
         ]
     })
+
+@app.route("/icon.svg")
+def app_icon():
+    svg = """<svg xmlns="http://w3.org" viewBox="0 0 512 512">
+      <rect width="512" height="512" rx="96" fill="#0f172a"/>
+      <path d="M96 352l112-112 80 80 128-144" fill="none" stroke="#38bdf8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline points="336 176 416 176 416 256" fill="none" stroke="#38bdf8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>"""
+    return Response(svg, mimetype="image/svg+xml")
+
+@app.route("/sw.js")
+def service_worker():
+    js = """
+    self.addEventListener('install', (e) => self.skipWaiting());
+    self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
+    self.addEventListener('fetch', (e) => {
+      e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+    });
+    """
+    return Response(js, mimetype="application/javascript")
+    
     
 
 if __name__ == "__main__":
