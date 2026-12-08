@@ -238,29 +238,41 @@
     });
   }
 
-  function renderTable() {
+    function renderTable() {
     const rows = getFilteredRows();
     document.getElementById("cnt-all").textContent = rows.length;
     document.getElementById("matchInfo").textContent = `Showing ${rows.length} matching stocks`;
 
     const tbody = document.getElementById("stockBody");
     tbody.innerHTML = rows.map(r => {
-      const cls = r.change >= 0 ? "pos" : "neg";
-      const sign = r.change >= 0 ? "+" : "";
-      return `
-  <tr>
-    <td class="sym">${r.symbol}<span class="sub-val">Band ±₹${limit5}</span></td>
-    <td class="price">₹${r.price.toFixed(2)}</td>
-    <td class="${cls}">${sign}₹${r.change.toFixed(2)} (${sign}${r.pct.toFixed(2)}%)</td>
-    <td>-₹${r.from_high.toFixed(2)}<span class="sub-val">H: ₹${r.day_high.toFixed(2)}</span></td>
-    <!-- EXACT PLACE: High Curr Avg (%) Value -->
-    <td><span class="badge">${r.from_high_pct.toFixed(2)}%</span></td>
-    <td class="pos">+₹${r.from_low.toFixed(2)}<span class="sub-val">L: ₹${r.day_low.toFixed(2)}</span></td>
-  </tr>
-`;
+      const price = Number(r.price || 0);
+      const change = Number(r.change || 0);
+      const pct = Number(r.pct || 0);
+      const dayHigh = Number(r.day_high || price);
+      const dayLow = Number(r.day_low || price);
+      const fromHigh = Number(r.from_high ?? (dayHigh - price));
+      const fromHighPct = Number(r.from_high_pct ?? (dayHigh ? ((dayHigh - price) / dayHigh) * 100 : 0));
+      const fromLow = Number(r.from_low ?? (price - dayLow));
+      const basePrice = Number(r.prev_close || price);
 
+      const cls = change >= 0 ? "pos" : "neg";
+      const sign = change >= 0 ? "+" : "";
+      const activePct = (typeof bandPct !== "undefined" && bandPct !== null) ? bandPct : 5;
+      const limitRs = ((basePrice * activePct) / 100).toFixed(2);
+
+      return `
+        <tr>
+          <td class="sym">${r.symbol}<span class="sub-val">Band ±₹${limitRs}</span></td>
+          <td class="price">₹${price.toFixed(2)}</td>
+          <td class="${cls}">${sign}₹${change.toFixed(2)} (${sign}${pct.toFixed(2)}%)</td>
+          <td>-₹${fromHigh.toFixed(2)}<span class="sub-val">H: ₹${dayHigh.toFixed(2)}</span></td>
+          <td><span class="badge">${fromHighPct.toFixed(2)}%</span></td>
+          <td class="pos">+₹${fromLow.toFixed(2)}<span class="sub-val">L: ₹${dayLow.toFixed(2)}</span></td>
+        </tr>
+      `;
     }).join("");
-  }
+    }
+  
 
   async function exportExcel() {
         
