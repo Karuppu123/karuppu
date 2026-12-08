@@ -90,6 +90,8 @@ def index():
 @app.route("/api/symbols")
 def api_symbols():
     return jsonify(get_all_nse_symbols())
+
+
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
     symbols = [
@@ -113,7 +115,6 @@ def api_prices():
     if to_fetch:
         tickers = [f"{s}.NS" for s in to_fetch]
         try:
-            # 5m intraday candles over 5d ensures latest session price & exact previous close
             df = yf.download(
                 tickers,
                 period="5d",
@@ -198,7 +199,7 @@ def api_prices():
                 }
 
     return jsonify([results_map[s] for s in symbols])
-    
+
 
 @app.route("/api/export-excel", methods=["POST"])
 def api_export_excel():
@@ -207,10 +208,13 @@ def api_export_excel():
     ws = wb.active
     ws.title = "NSE Filtered Stocks"
     ws.append([
-        "Symbol", "Live Price", "Value Diff", "Change %",
-        "Day High", "High - Curr", "Day Low", "Curr - Low"
+        "Symbol", "Live Price", "Value Diff (₹)", "Change %",
+        "Day High", "High - Curr (₹)", "High Curr Avg (%)",
+        "Day Low", "Curr - Low (₹)", "Allowed ±₹ (5% Scale)"
     ])
     for r in rows:
+        price = float(r.get("price", 0) or 0)
+        allowed_diff = round(price * 0.05, 2)
         ws.append([
             r.get("symbol", ""),
             r.get("price", ""),
@@ -218,8 +222,10 @@ def api_export_excel():
             r.get("pct", 0),
             r.get("day_high", ""),
             r.get("from_high", 0),
+            r.get("from_high_pct", 0),
             r.get("day_low", ""),
             r.get("from_low", 0),
+            allowed_diff,
         ])
     buf = io.BytesIO()
     wb.save(buf)
