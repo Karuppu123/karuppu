@@ -169,7 +169,7 @@
     maxRange = max;
     document.getElementById("minPrice").value = min !== null ? min : "";
     document.getElementById("maxPrice").value = max !== null ? max : "";
-    ["rng-all", "rng-100-200", "rng-200-300"].forEach(id => {
+    ["rng-all", "rng-100-200", "rng-200-300", "rng-300-400","rng-400-500"].forEach(id => {
       document.getElementById(id).classList.toggle("active", id === btnId);
     });
     renderTable();
