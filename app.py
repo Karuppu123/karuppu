@@ -110,35 +110,56 @@ def api_prices():
         else:
             to_fetch.append(sym)
 
-    if to_fetch:
+        if to_fetch:
         tickers = [f"{s}.NS" for s in to_fetch]
         try:
-            df = yf.download(tickers, period="5d", group_by="ticker", threads=True, progress=False)
+            # Fetch 5 days of 5-minute intraday candles (always has the latest session's trades)
+            df = yf.download(tickers, period="5d", interval="5m", group_by="ticker", threads=True, progress=False)
+            
             for sym in to_fetch:
                 ticker = f"{sym}.NS"
                 try:
                     sub = df[ticker] if len(to_fetch) > 1 else df
-                    closes = sub["Close"].dropna()
-                    if len(closes) >= 1:
-                        price = float(closes.iloc[-1])
-                        prev = float(closes.iloc[-2]) if len(closes) >= 2 else price
-                        day_high = float(sub["High"].dropna().iloc[-1])
-                        day_low = float(sub["Low"].dropna().iloc[-1])
-                        chg = round(price - prev, 2)
-                        pct = round((chg / prev) * 100, 2) if prev else 0.0
-                        row = {
-                            "symbol": sym,
-                            "price": round(price, 2),
-                            "change": chg,
-                            "pct": pct,
-                            "day_high": round(day_high, 2),
-                            "day_low": round(day_low, 2),
-                            "from_high": round(day_high - price, 2),
-                            "from_low": round(price - day_low, 2),
-                        }
-                        PRICE_CACHE[sym] = {"t": now, "d": row}
-                        results_map[sym] = row
-                        continue
+                    sub = sub.dropna(subset=["Close"])
+                    if sub.empty:
+                        raise ValueError("No data")
+
+                    # Convert UTC index to IST (Asia/Kolkata) so dates split cleanly at midnight IST
+                    if sub.index.tz is None:
+                        sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
+                    else:
+                        sub.index = sub.index.tz_convert("Asia/Kolkata")
+
+                    # Group candles by trading date
+                    dates = sorted(list(set(sub.index.date)))
+                    latest_day = sub[sub.index.date == dates[-1]]
+                    
+                    price = float(latest_day["Close"].iloc[-1])
+                    day_high = float(latest_day["High"].max())
+                    day_low = float(latest_day["Low"].min())
+
+                    if len(dates) >= 2:
+                        prev_day = sub[sub.index.date == dates[-2]]
+                        prev = float(prev_day["Close"].iloc[-1])
+                    else:
+                        prev = price
+
+                    chg = round(price - prev, 2)
+                    pct = round((chg / prev) * 100, 2) if prev else 0.0
+                    
+                    row = {
+                        "symbol": sym,
+                        "price": round(price, 2),
+                        "change": chg,
+                        "pct": pct,
+                        "day_high": round(day_high, 2),
+                        "day_low": round(day_low, 2),
+                        "from_high": round(day_high - price, 2),
+                        "from_low": round(price - day_low, 2),
+                    }
+                    PRICE_CACHE[sym] = {"t": now, "d": row}
+                    results_map[sym] = row
+                    continue
                 except Exception:
                     pass
                 results_map[sym] = {"symbol": sym, "price": "N/A", "change": 0, "pct": 0, "day_high": 0, "day_low": 0, "from_high": 0, "from_low": 0}
