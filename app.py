@@ -3,7 +3,6 @@ import io
 import os
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
 import requests
 import openpyxl
 import yfinance as yf
@@ -12,8 +11,9 @@ from flask import Flask, render_template, jsonify, request, send_file
 os.makedirs("/tmp/py-yfinance", exist_ok=True)
 yf.set_tz_cache_location("/tmp/py-yfinance")
 
-
+# Must be at the top level with zero indentation
 app = Flask(__name__)
+
 
 SESSION = requests.Session()
 SESSION.headers.update({
