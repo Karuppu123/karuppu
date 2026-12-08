@@ -4,6 +4,8 @@ import io
 import os
 import time
 import requests
+import struct
+import zlib
 from flask import Response
 import openpyxl
 import yfinance as yf
@@ -328,9 +330,42 @@ def api_export_excel():
     )
 
 
+
+
+def make_png(size):
+    # Generates a solid #0f172a dark-slate PNG with a #38bdf8 sky-blue inner square
+    bg = b"\x0f\x17\x2a\xff"
+    fg = b"\x38\xbd\xf8\xff"
+    margin = size // 4
+    rows = []
+    for y in range(size):
+        row = bytearray(b"\x00")
+        for x in range(size):
+            if margin <= x < size - margin and margin <= y < size - margin:
+                row.extend(fg)
+            else:
+                row.extend(bg)
+        rows.append(bytes(row))
+    raw = b"".join(rows)
+
+    def chunk(tag, data):
+        return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack("!IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+@app.route("/icon-192.png")
+def icon_192():
+    return Response(make_png(192), mimetype="image/png")
+
+@app.route("/icon-512.png")
+def icon_512():
+    return Response(make_png(512), mimetype="image/png")
+
 @app.route("/manifest.json")
 def manifest():
     return jsonify({
+        "id": "/",
         "name": "NSE Live Watchlist",
         "short_name": "NSE Watchlist",
         "description": "Real-time NSE & BSE stock watchlist and portfolio tracker",
@@ -341,33 +376,21 @@ def manifest():
         "orientation": "portrait",
         "icons": [
             {
-                "src": "/icon.svg",
-                "sizes": "any",
-                "type": "image/svg+xml",
+                "src": "/icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any"
+            },
+            {
+                "src": "/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
                 "purpose": "any maskable"
             }
         ]
     })
+    
 
-@app.route("/icon.svg")
-def app_icon():
-    svg = """<svg xmlns="http://w3.org" viewBox="0 0 512 512">
-      <rect width="512" height="512" rx="96" fill="#0f172a"/>
-      <path d="M96 352l112-112 80 80 128-144" fill="none" stroke="#38bdf8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
-      <polyline points="336 176 416 176 416 256" fill="none" stroke="#38bdf8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>"""
-    return Response(svg, mimetype="image/svg+xml")
-
-@app.route("/sw.js")
-def service_worker():
-    js = """
-    self.addEventListener('install', (e) => self.skipWaiting());
-    self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
-    self.addEventListener('fetch', (e) => {
-      e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
-    });
-    """
-    return Response(js, mimetype="application/javascript")
     
     
 
