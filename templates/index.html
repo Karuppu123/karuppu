@@ -164,26 +164,30 @@
     }
   }
 
-  function setRange(min, max, btnId) {
-    minRange = min;
-    maxRange = max;
-    document.getElementById("minPrice").value = min !== null ? min : "";
-    document.getElementById("maxPrice").value = max !== null ? max : "";
-    ["rng-all", "rng-100-200", "rng-200-300", "rng-300-400", "rng-400-500"].forEach(id => {
-      document.getElementById(id).classList.toggle("active", id === btnId);
-    });
-    renderTable();
-  }
+  const RANGE_BTNS = ["rng-all", "rng-100-200", "rng-200-300", "rng-300-400", "rng-400-500"];
+
+function setRange(min, max, btnId) {
+  minRange = min;
+  maxRange = max;
+  document.getElementById("minPrice").value = min !== null ? min : "";
+  document.getElementById("maxPrice").value = max !== null ? max : "";
+  RANGE_BTNS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", id === btnId);
+  });
+  renderTable();
+}
 
   function applyCustomRange() {
-    const minVal = parseFloat(document.getElementById("minPrice").value);
-    const maxVal = parseFloat(document.getElementById("maxPrice").value);
-    minRange = isNaN(minVal) ? null : minVal;
-    maxRange = isNaN(maxVal) ? null : maxVal;
-    ["rng-all", "rng-100-200", "rng-200-300","rng-300-400", "rng-400-500"].forEach(id => {
-      document.getElementById(id).classList.remove("active");
-    });
-    renderTable();
+  const minVal = parseFloat(document.getElementById("minPrice").value);
+  const maxVal = parseFloat(document.getElementById("maxPrice").value);
+  minRange = isNaN(minVal) ? null : minVal;
+  maxRange = isNaN(maxVal) ? null : maxVal;
+  RANGE_BTNS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove("active");
+  });
+  renderTable();
   }
 
   function setDir(dir) {
