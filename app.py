@@ -115,6 +115,7 @@ def api_prices():
     if to_fetch:
         tickers = [f"{s}.NS" for s in to_fetch]
         try:
+            # 5m intraday candles over 5d ensures latest session price & exact previous close
             df = yf.download(
                 tickers,
                 period="5d",
@@ -151,19 +152,15 @@ def api_prices():
 
                     chg = round(price - prev, 2)
                     pct = round((chg / prev) * 100, 2) if prev else 0.0
-                    from_high = round(day_high - price, 2)
-                    from_high_pct = round((from_high / day_high) * 100, 2) if day_high else 0.0
 
                     row = {
                         "symbol": sym,
                         "price": round(price, 2),
-                        "prev_close": round(prev, 2),
                         "change": chg,
                         "pct": pct,
                         "day_high": round(day_high, 2),
                         "day_low": round(day_low, 2),
-                        "from_high": from_high,
-                        "from_high_pct": from_high_pct,
+                        "from_high": round(day_high - price, 2),
                         "from_low": round(price - day_low, 2),
                     }
                     PRICE_CACHE[sym] = {"t": now, "d": row}
@@ -174,13 +171,11 @@ def api_prices():
                 results_map[sym] = {
                     "symbol": sym,
                     "price": "N/A",
-                    "prev_close": 0,
                     "change": 0,
                     "pct": 0,
                     "day_high": 0,
                     "day_low": 0,
                     "from_high": 0,
-                    "from_high_pct": 0,
                     "from_low": 0,
                 }
         except Exception:
@@ -188,13 +183,11 @@ def api_prices():
                 results_map[sym] = {
                     "symbol": sym,
                     "price": "N/A",
-                    "prev_close": 0,
                     "change": 0,
                     "pct": 0,
                     "day_high": 0,
                     "day_low": 0,
                     "from_high": 0,
-                    "from_high_pct": 0,
                     "from_low": 0,
                 }
 
@@ -208,13 +201,10 @@ def api_export_excel():
     ws = wb.active
     ws.title = "NSE Filtered Stocks"
     ws.append([
-        "Symbol", "Live Price", "Value Diff (₹)", "Change %",
-        "Day High", "High - Curr (₹)", "High Curr Avg (%)",
-        "Day Low", "Curr - Low (₹)", "Allowed ±₹ (5% Scale)"
+        "Symbol", "Live Price", "Value Diff", "Change %",
+        "Day High", "High - Curr", "Day Low", "Curr - Low"
     ])
     for r in rows:
-        price = float(r.get("price", 0) or 0)
-        allowed_diff = round(price * 0.05, 2)
         ws.append([
             r.get("symbol", ""),
             r.get("price", ""),
@@ -222,10 +212,8 @@ def api_export_excel():
             r.get("pct", 0),
             r.get("day_high", ""),
             r.get("from_high", 0),
-            r.get("from_high_pct", 0),
             r.get("day_low", ""),
             r.get("from_low", 0),
-            allowed_diff,
         ])
     buf = io.BytesIO()
     wb.save(buf)
