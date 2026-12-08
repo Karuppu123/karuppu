@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -18,38 +17,34 @@
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
-    .container { max-width: 1080px; margin: 0 auto; background: var(--card); border-radius: 14px; padding: 16px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+    .container { max-width: 960px; margin: 0 auto; background: var(--card); border-radius: 14px; padding: 16px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
     h1 { font-size: 20px; margin: 0 0 4px; }
     .sub { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
     .sub span { color: var(--green); font-weight: 600; }
-    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     input[type="text"], input[type="number"] {
       padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; outline: none;
     }
-    input[type="text"] { flex: 1; min-width: 160px; }
-    input[type="number"] { width: 88px; }
+    input[type="text"] { flex: 1; min-width: 150px; }
+    input[type="number"] { width: 95px; }
     button {
       padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff;
       font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s;
     }
     button.active { background: #0f172a; color: #fff; border-color: #0f172a; }
-    button.green-active { background: var(--green); color: #fff; border-color: var(--green); }
-    button.red-active { background: var(--red); color: #fff; border-color: var(--red); }
     button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
     button.purple { background: #7c3aed; color: #fff; border-color: #7c3aed; }
-    .filter-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; padding: 10px; background: #f1f5f9; border-radius: 10px; }
-    .box-label { font-size: 12px; font-weight: 700; color: #334155; margin-right: 4px; }
-    .hint { font-size: 11px; color: #475569; margin-left: auto; }
+    .range-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; padding: 10px; background: #f1f5f9; border-radius: 10px; }
+    .range-label { font-size: 12px; font-weight: 700; color: #334155; margin-right: 4px; }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { text-align: left; padding: 10px 8px; border-bottom: 2px solid var(--border); color: var(--muted); font-size: 11px; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+    th { text-align: left; padding: 10px 8px; border-bottom: 2px solid var(--border); color: var(--muted); font-size: 11px; text-transform: uppercase; cursor: pointer; }
     td { padding: 10px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
     .sym { font-weight: 700; color: #0f172a; }
     .price { font-weight: 700; font-size: 14px; }
     .pos { color: var(--green); font-weight: 600; }
     .neg { color: var(--red); font-weight: 600; }
     .sub-val { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
-    .badge { display: inline-block; padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; background: #e2e8f0; color: #1e293b; }
     .footer-bar { margin-top: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
   </style>
 </head>
@@ -64,9 +59,9 @@
     <button class="purple" onclick="exportExcel()">Export Excel</button>
   </div>
 
-  <!-- 1. Stock Price Range Filter -->
-  <div class="filter-box">
-    <span class="box-label">Price Range (₹):</span>
+  <!-- Price Range Filter Bar -->
+  <div class="range-bar">
+    <span class="range-label">Price Range (₹):</span>
     <button id="rng-all" class="active" onclick="setRange(null, null, 'rng-all')">All Prices</button>
     <button id="rng-100-200" onclick="setRange(100, 200, 'rng-100-200')">₹100 – ₹200</button>
     <button id="rng-200-300" onclick="setRange(200, 300, 'rng-200-300')">₹200 – ₹300</button>
@@ -74,20 +69,11 @@
     <input type="number" id="maxPrice" placeholder="Max ₹" oninput="applyCustomRange()" />
   </div>
 
-  <!-- 2. Proportional Rupee Diff & Increase/Decrease Filter -->
-  <div class="filter-box">
-    <span class="box-label">₹ Diff Band (₹100→₹5, ₹200→₹10):</span>
-    <button id="band-off" class="active" onclick="setBand(null, 'band-off')">No Limit</button>
-    <button id="band-5" onclick="setBand(5, 'band-5')">5% Band (±₹5 / ₹100)</button>
-    <input type="number" id="customBandPct" placeholder="Band %" step="0.5" oninput="applyCustomBand()" />
-    <span class="hint" id="bandHint">Rule (5%): ₹100 stock = ±₹5.00 diff | ₹200 stock = ±₹10.00 diff</span>
-  </div>
-
-  <!-- 3. Price Increase / Decrease Filter -->
+  <!-- Direction Filter Bar -->
   <div class="controls">
     <button id="dir-all" class="active" onclick="setDir('all')">All (<span id="cnt-all">0</span>)</button>
-    <button id="dir-high" onclick="setDir('high')">▲ Price Increase (+₹)</button>
-    <button id="dir-low" onclick="setDir('low')">▼ Price Decrease (-₹)</button>
+    <button id="dir-high" onclick="setDir('high')">High (+%)</button>
+    <button id="dir-low" onclick="setDir('low')">Low (-%)</button>
   </div>
 
   <div class="table-wrap">
@@ -96,10 +82,9 @@
         <tr>
           <th onclick="sortBy('symbol')">Symbol ⇅</th>
           <th onclick="sortBy('price')">Live Price ⇅</th>
-          <th onclick="sortBy('change')">Value Diff (₹ / %) ⇅</th>
-          <th onclick="sortBy('from_high')">High - Curr (₹) ⇅</th>
-          <th onclick="sortBy('from_high_pct')">High Curr Avg (%) ⇅</th>
-          <th onclick="sortBy('from_low')">Curr - Low (₹) ⇅</th>
+          <th onclick="sortBy('pct')">Value Diff ⇅</th>
+          <th onclick="sortBy('from_high')">High - Curr ⇅</th>
+          <th onclick="sortBy('from_low')">Curr - Low ⇅</th>
         </tr>
       </thead>
       <tbody id="stockBody"></tbody>
@@ -118,7 +103,6 @@
   let stockData = {};
   let minRange = null;
   let maxRange = null;
-  let bandPct = null;
   let dirFilter = "all";
   let sortCol = "pct";
   let sortAsc = false;
@@ -210,32 +194,6 @@
     renderTable();
   }
 
-  function setBand(pct, btnId) {
-    bandPct = pct;
-    document.getElementById("customBandPct").value = pct !== null ? pct : "";
-    ["band-off", "band-5"].forEach(id => {
-      document.getElementById(id).classList.toggle("active", id === btnId);
-    });
-    updateBandHint();
-    renderTable();
-  }
-
-  function applyCustomBand() {
-    const val = parseFloat(document.getElementById("customBandPct").value);
-    bandPct = isNaN(val) || val <= 0 ? null : val;
-    ["band-off", "band-5"].forEach(id => {
-      document.getElementById(id).classList.remove("active");
-    });
-    updateBandHint();
-    renderTable();
-  }
-
-  function updateBandHint() {
-    const p = bandPct || 5;
-    document.getElementById("bandHint").textContent =
-      `Rule (${p}%): ₹100 stock = ±₹${(100 * p / 100).toFixed(2)} diff | ₹200 stock = ±₹${(200 * p / 100).toFixed(2)} diff`;
-  }
-
   function setDir(dir) {
     dirFilter = dir;
     ["all", "high", "low"].forEach(d => {
@@ -261,15 +219,8 @@
       if (q && !r.symbol.includes(q)) return false;
       if (minRange !== null && r.price < minRange) return false;
       if (maxRange !== null && r.price > maxRange) return false;
-      if (dirFilter === "high" && r.change <= 0) return false;
-      if (dirFilter === "low" && r.change >= 0) return false;
-
-      if (bandPct !== null) {
-        const basePrice = r.prev_close || r.price;
-        const maxAllowedRupees = (basePrice * bandPct) / 100;
-        if (Math.abs(r.change) > maxAllowedRupees) return false;
-      }
-
+      if (dirFilter === "high" && r.pct <= 0) return false;
+      if (dirFilter === "low" && r.pct >= 0) return false;
       return true;
     }).sort((a, b) => {
       const valA = a[sortCol];
@@ -279,41 +230,26 @@
     });
   }
 
-    function renderTable() {
+  function renderTable() {
     const rows = getFilteredRows();
     document.getElementById("cnt-all").textContent = rows.length;
     document.getElementById("matchInfo").textContent = `Showing ${rows.length} matching stocks`;
 
     const tbody = document.getElementById("stockBody");
     tbody.innerHTML = rows.map(r => {
-      const price = Number(r.price || 0);
-      const change = Number(r.change || 0);
-      const pct = Number(r.pct || 0);
-      const dayHigh = Number(r.day_high || price);
-      const dayLow = Number(r.day_low || price);
-      const fromHigh = Number(r.from_high ?? (dayHigh - price));
-      const fromHighPct = Number(r.from_high_pct ?? (dayHigh ? ((dayHigh - price) / dayHigh) * 100 : 0));
-      const fromLow = Number(r.from_low ?? (price - dayLow));
-      const basePrice = Number(r.prev_close || price);
-
-      const cls = change >= 0 ? "pos" : "neg";
-      const sign = change >= 0 ? "+" : "";
-      const activePct = (typeof bandPct !== "undefined" && bandPct !== null) ? bandPct : 5;
-      const limitRs = ((basePrice * activePct) / 100).toFixed(2);
-
+      const cls = r.change >= 0 ? "pos" : "neg";
+      const sign = r.change >= 0 ? "+" : "";
       return `
         <tr>
-          <td class="sym">${r.symbol}<span class="sub-val">Band ±₹${limitRs}</span></td>
-          <td class="price">₹${price.toFixed(2)}</td>
-          <td class="${cls}">${sign}₹${change.toFixed(2)} (${sign}${pct.toFixed(2)}%)</td>
-          <td>-₹${fromHigh.toFixed(2)}<span class="sub-val">H: ₹${dayHigh.toFixed(2)}</span></td>
-          <td><span class="badge">${fromHighPct.toFixed(2)}%</span></td>
-          <td class="pos">+₹${fromLow.toFixed(2)}<span class="sub-val">L: ₹${dayLow.toFixed(2)}</span></td>
+          <td class="sym">${r.symbol}</td>
+          <td class="price">${r.price.toFixed(2)}</td>
+          <td class="${cls}">${sign}${r.change.toFixed(2)} (${sign}${r.pct.toFixed(2)}%)</td>
+          <td>-${r.from_high.toFixed(2)}<span class="sub-val">H: ${r.day_high.toFixed(2)}</span></td>
+          <td class="pos">+${r.from_low.toFixed(2)}<span class="sub-val">L: ${r.day_low.toFixed(2)}</span></td>
         </tr>
       `;
     }).join("");
-    }
-  
+  }
 
   async function exportExcel() {
         
