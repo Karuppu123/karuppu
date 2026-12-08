@@ -90,8 +90,6 @@ def index():
 @app.route("/api/symbols")
 def api_symbols():
     return jsonify(get_all_nse_symbols())
-
-
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
     symbols = [
@@ -152,15 +150,19 @@ def api_prices():
 
                     chg = round(price - prev, 2)
                     pct = round((chg / prev) * 100, 2) if prev else 0.0
+                    from_high = round(day_high - price, 2)
+                    from_high_pct = round((from_high / day_high) * 100, 2) if day_high else 0.0
 
                     row = {
                         "symbol": sym,
                         "price": round(price, 2),
+                        "prev_close": round(prev, 2),
                         "change": chg,
                         "pct": pct,
                         "day_high": round(day_high, 2),
                         "day_low": round(day_low, 2),
-                        "from_high": round(day_high - price, 2),
+                        "from_high": from_high,
+                        "from_high_pct": from_high_pct,
                         "from_low": round(price - day_low, 2),
                     }
                     PRICE_CACHE[sym] = {"t": now, "d": row}
@@ -171,11 +173,13 @@ def api_prices():
                 results_map[sym] = {
                     "symbol": sym,
                     "price": "N/A",
+                    "prev_close": 0,
                     "change": 0,
                     "pct": 0,
                     "day_high": 0,
                     "day_low": 0,
                     "from_high": 0,
+                    "from_high_pct": 0,
                     "from_low": 0,
                 }
         except Exception:
@@ -183,16 +187,18 @@ def api_prices():
                 results_map[sym] = {
                     "symbol": sym,
                     "price": "N/A",
+                    "prev_close": 0,
                     "change": 0,
                     "pct": 0,
                     "day_high": 0,
                     "day_low": 0,
                     "from_high": 0,
+                    "from_high_pct": 0,
                     "from_low": 0,
                 }
 
     return jsonify([results_map[s] for s in symbols])
-
+    
 
 @app.route("/api/export-excel", methods=["POST"])
 def api_export_excel():
