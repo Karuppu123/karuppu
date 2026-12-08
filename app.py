@@ -324,7 +324,24 @@ def api_export_excel():
         download_name="nse_filtered_watchlist.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-
+@app.route("/manifest.json")
+def manifest():
+    return jsonify({
+        "name": "NSE Live Screener",
+        "short_name": "NSE Screener",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#0f172a",
+        "theme_color": "#2563eb",
+        "icons": [
+            {
+                "src": "https://flaticon.com",
+                "sizes": "512x512",
+                "type": "image/png"
+            }
+        ]
+    })
+    
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
