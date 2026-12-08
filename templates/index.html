@@ -92,10 +92,8 @@
       <tbody id="stockBody"></tbody>
     </table>
   </div>
-
   <div class="footer-bar">
     <span id="matchInfo" class="sub" style="margin:0;">Showing 0 matching stocks</span>
-    <button id="loadMoreBtn" class="primary" onclick="loadNextChunk()" style="display:none;">Load Next 300 Stocks</button>
   </div>
 </div>
 
@@ -114,8 +112,8 @@
     const res = await fetch("/api/symbols");
     allSymbols = await res.json();
     updateStatus();
-    await loadNextChunk();
-    setInterval(refreshLoaded, 30000);
+    await loadAllStocks();
+    setInterval(loadAllStocks, 30000);
   }
 
   function updateStatus() {
@@ -124,28 +122,20 @@
       `Loaded <span>${valid}</span> of ${allSymbols.length} NSE stocks • Auto-refresh every 30s`;
   }
 
-  async function loadNextChunk() {
-    if (isFetching || loadedCount >= allSymbols.length) return;
-    isFetching = true;
-    const btn = document.getElementById("loadMoreBtn");
-    btn.disabled = true;
-    btn.textContent = "Loading...";
-
-    const targetEnd = Math.min(loadedCount + 300, allSymbols.length);
-    const slice = allSymbols.slice(loadedCount, targetEnd);
-    loadedCount = targetEnd;
-
-    await fetchInBatches(slice, 35);
-
-    isFetching = false;
-    btn.disabled = false;
-    if (loadedCount < allSymbols.length) {
-      btn.style.display = "inline-block";
-      btn.textContent = `Load Next 300 Stocks (${allSymbols.length - loadedCount} remaining)`;
-    } else {
-      btn.style.display = "none";
-    }
+    async function init() {
+    const res = await fetch("/api/symbols");
+    allSymbols = await res.json();
+    updateStatus();
+    await loadAllStocks();
+    setInterval(loadAllStocks, 30000);
   }
+  async function loadAllStocks() {
+    if (isFetching || allSymbols.length === 0) return;
+    isFetching = true;
+    await fetchInBatches(allSymbols, 40);
+    isFetching = false;
+  }
+  
 
   async function refreshLoaded() {
     if (isFetching || loadedCount === 0) return;
