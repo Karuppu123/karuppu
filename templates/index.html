@@ -5,15 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NSE Auto Live Price Screener</title>
   <style>
-    :root {
-      --bg: #f8fafc;
-      --card: #ffffff;
-      --text: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --primary: #2563eb;
-      --green: #16a34a;
-      --red: #dc2626;
+        :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #1e293b;
+      --primary: #3b82f6;
+      --green: #22c55e;
+      --red: #ef4444;
+        
+    
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
@@ -180,7 +182,7 @@
     const maxVal = parseFloat(document.getElementById("maxPrice").value);
     minRange = isNaN(minVal) ? null : minVal;
     maxRange = isNaN(maxVal) ? null : maxVal;
-    ["rng-all", "rng-100-200", "rng-200-300"].forEach(id => {
+    ["rng-all", "rng-100-200", "rng-200-300"  "rng-300-400","rng-400-500"].forEach(id => {
       document.getElementById(id).classList.remove("active");
     });
     renderTable();
