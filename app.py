@@ -151,10 +151,11 @@ FALLBACK_SYMBOLS = [
     "CPEDU", "SEIL", "UEL", "MAXIND", "LORDSCHLO", "GOLDBND", "LCCPROJECT",
     "ORIRAIL", "STANLEY", "TIRUMALCHM", "NACLIND", "BOROSCI", "AAREYDRUGS",
     "ANANTAM", "PRSMJOHNSN", "GODAVARIB", "KCP", "JTEKTINDIA"
-    ]
+]
 
 
 def get_all_nse_symbols():
+
     global ALL_SYMBOLS, SYM_TIME
     if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
         return ALL_SYMBOLS
