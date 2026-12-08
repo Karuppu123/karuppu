@@ -1,3 +1,4 @@
+import base64
 import csv
 import io
 import os
@@ -5,7 +6,7 @@ import time
 import requests
 import openpyxl
 import yfinance as yf
-from flask import Flask, render_template, jsonify, request, send_file
+from flask import Flask, render_template, jsonify, request, send_file, Response
 
 os.makedirs("/tmp/py-yfinance", exist_ok=True)
 yf.set_tz_cache_location("/tmp/py-yfinance")
