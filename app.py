@@ -151,11 +151,10 @@ FALLBACK_SYMBOLS = [
     "CPEDU", "SEIL", "UEL", "MAXIND", "LORDSCHLO", "GOLDBND", "LCCPROJECT",
     "ORIRAIL", "STANLEY", "TIRUMALCHM", "NACLIND", "BOROSCI", "AAREYDRUGS",
     "ANANTAM", "PRSMJOHNSN", "GODAVARIB", "KCP", "JTEKTINDIA"
-]
+    ]
 
 
 def get_all_nse_symbols():
-
     global ALL_SYMBOLS, SYM_TIME
     if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
         return ALL_SYMBOLS
@@ -208,14 +207,11 @@ def api_prices():
     results_map = {}
     to_fetch = []
 
-        for sym in symbols:
-        if sym in PRICE_CACHE:
-            ttl = 86400 if PRICE_CACHE[sym]["d"]["price"] == "N/A" else 20
-            if now - PRICE_CACHE[sym]["t"] < ttl:
-                results_map[sym] = PRICE_CACHE[sym]["d"]
-                continue
-        to_fetch.append(sym)
-            
+    for sym in symbols:
+        if sym in PRICE_CACHE and now - PRICE_CACHE[sym]["t"] < 20:
+            results_map[sym] = PRICE_CACHE[sym]["d"]
+        else:
+            to_fetch.append(sym)
 
     if to_fetch:
         tickers = [f"{s}.NS" for s in to_fetch]
