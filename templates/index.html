@@ -253,33 +253,34 @@ function setRange(min, max, btnId) {
   }
 
   async function exportExcel() {
-        
-    if (!loadedRows.length) {
-        document.getElementById('msg').innerText = 'No loaded stocks to export.';
-        return;
-    }
-    document.getElementById('msg').innerText = 'Generating Excel file...';
-    try {
-        const res = await fetch('/api/export-excel', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rows: loadedRows })
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'nse_watchlist.xlsx';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        updateLiveStatus(true);
-    } catch (e) {
-        document.getElementById('msg').innerText = 'Export error: ' + e.message;
-    }
-}
+  if (!displayedStocks || displayedStocks.length === 0) {
+    alert("No stocks to export.");
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stocks: displayedStocks })
+    });
+
+    if (!res.ok) throw new Error("Export failed");
+
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "NSE_Live_Screener.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  } catch (err) {
+    alert("Export error: " + err.message);
+  }
+  }
+    
 
 function removeStock(sym) {
     customSyms = customSyms.filter(s => s !== sym);
