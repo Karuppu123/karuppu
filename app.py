@@ -300,36 +300,37 @@ def api_prices():
     return jsonify([results_map[s] for s in symbols])
 
 
-@app.route("/api/export-excel", methods=["POST"])
-def api_export_excel():
-    rows = (request.json or {}).get("rows", [])
+@app.route("/api/export", methods=["POST"])
+def api_export():
+    payload = request.get_json(silent=True) or {}
+    rows = payload.get("stocks", [])
+
     wb = openpyxl.Workbook()
     ws = wb.active
-    ws.title = "NSE Filtered Stocks"
-    ws.append([
-        "Symbol", "Live Price", "Value Diff", "Change %",
-        "Day High", "High - Curr", "Day Low", "Curr - Low"
-    ])
-    for r in rows:
+    ws.title = "NSE Screener"
+    ws.append(["Symbol", "Live Price (INR)", "Value Diff", "Change (%)", "Day High", "Day Low"])
+
+    for item in rows:
         ws.append([
-            r.get("symbol", ""),
-            r.get("price", ""),
-            r.get("change", 0),
-            r.get("pct", 0),
-            r.get("day_high", ""),
-            r.get("from_high", 0),
-            r.get("day_low", ""),
-            r.get("from_low", 0),
+            item.get("symbol", ""),
+            item.get("price", ""),
+            item.get("change", ""),
+            item.get("pct_change", ""),
+            item.get("high", ""),
+            item.get("low", ""),
         ])
+
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
+
     return send_file(
         buf,
         as_attachment=True,
-        download_name="nse_filtered_watchlist.xlsx",
+        download_name="NSE_Live_Screener.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+    
 
 
 
