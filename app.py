@@ -272,7 +272,9 @@ def manifest():
 
 WA_PHONE = "917695887258"
 WA_API_KEY = "MFZxwhSxKUa9"
-ALERT_PCT = 5.0
+MIN_ALERT_PCT = 6.0
+MAX_ALERT_PCT = 7.0
+
 ALERTED_TODAY = {}
 
 def send_whatsapp_alert(message):
@@ -337,12 +339,12 @@ def api_check_alerts():
                 prev = float(prev_day["Close"].iloc[-1])
                 pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
-                if abs(pct) >= ALERT_PCT:
-                    direction = "UP 📈" if pct > 0 else "DOWN 📉"
-                    msg = f"🚨 NSE 7% Alert: {sym} is {direction} {pct}% (Live: ₹{round(price, 2)})"
+                                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
+                    msg = f"🚨 NSE 6%–7% Gain Alert: {sym} is UP 📈 +{pct}% (Live: ₹{round(price, 2)})"
                     send_whatsapp_alert(msg)
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
+                                    
             except Exception:
                 continue
 
