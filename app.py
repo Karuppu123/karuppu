@@ -7,10 +7,12 @@ import requests
 import struct
 import zlib
 from flask import Response
+import tempfile
 import openpyxl
 import yfinance as yf
 from watchlist import FALLBACK_SYMBOLS 
 from watchlist import ALERT_WATCHLIST
+
 
 from flask import Flask, render_template, jsonify, request, send_file, Response
 
