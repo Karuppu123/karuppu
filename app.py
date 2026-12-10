@@ -551,6 +551,7 @@ def api_check_alerts():
         symbols = ALERT_WATCHLIST
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
+        alert_lines = []
 
         df = yf.download(
             tickers,
@@ -589,19 +590,22 @@ def api_check_alerts():
                 prev = float(prev_day["Close"].iloc[-1])
                 pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
-                if abs(pct) >= ALERT_PCT:
-                    direction = "UP 📈" if pct > 0 else "DOWN 📉"
-                    msg = f"🚨 NSE 5% Alert: {sym} is {direction} {pct}% (Live: ₹{round(price, 2)})"
-                    send_whatsapp_alert(msg)
+                if pct >= ALERT_PCT:
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
+                    alert_lines.append(f"• {sym}: +{pct}% (₹{round(price, 2)})")
             except Exception:
                 continue
+
+        # Send ONE combined WhatsApp message for all +5% gainers
+        if alert_lines:
+            msg = "🚨 NSE +5% Gain Alerts:\n" + "\n".join(alert_lines)
+            send_whatsapp_alert(msg)
 
         return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
-
+        
         
         
 
