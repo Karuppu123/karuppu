@@ -392,7 +392,7 @@ def manifest():
             }
         ]
     })
-    WA_PHONE = "917695887258"
+WA_PHONE = "917695887258"
 WA_API_KEY = "MFZxwhSxKUa9"
 ALERT_PCT = 5.0
 ALERT_WATCHLIST = [     "SHALPAINTS", "TATASTEEL", "ETERNAL", "GOLDBEES", "SILVERBEES", "GROWW",
@@ -524,13 +524,10 @@ ALERT_WATCHLIST = [     "SHALPAINTS", "TATASTEEL", "ETERNAL", "GOLDBEES", "SILVE
     "SHUKRAMED","C2C","BI","NRL","KALAMANDIR","PRAMODINI","PHANTOMFX","ARABIAN","KARNIKA",
     "SYSTANGO","PRECAM"
                   ]
-@app.route("/api/test-wa", methods=["GET"])
-def api_test_wa():
-    send_whatsapp_alert("✅ Test Alert: Your NSE WhatsApp Bot is connected and working!")
-    return jsonify({"status": "ok", "message": "Test message sent to WhatsApp!"})
-    
-# Add your specific stocks here
+
+        
 ALERTED_TODAY = {}
+
 
 def send_whatsapp_alert(message):
     try:
@@ -543,11 +540,18 @@ def send_whatsapp_alert(message):
     except Exception as e:
         print("WhatsApp error:", e)
 
+
+@app.route("/api/test-wa", methods=["GET"])
+def api_test_wa():
+    send_whatsapp_alert("✅ Test Alert: Your NSE WhatsApp Bot is connected and working!")
+    return jsonify({"status": "ok", "message": "Test message sent to WhatsApp!"})
+
+
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
         today_str = time.strftime("%Y-%m-%d")
-        symbols = ALERT_WATCHLIST if ALERT_WATCHLIST else FALLBACK_SYMBOLS[:30]
+        symbols = ALERT_WATCHLIST
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
 
@@ -600,6 +604,7 @@ def api_check_alerts():
         return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
+        
         
 
     
