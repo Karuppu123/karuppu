@@ -305,6 +305,7 @@ ALERTED_TODAY = {}
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
+        import tempfile
         yf.set_tz_cache_location(tempfile.mkdtemp())
         today_str = time.strftime("%Y-%m-%d")
         symbols = ALERT_WATCHLIST
