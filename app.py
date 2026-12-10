@@ -11,7 +11,7 @@ import openpyxl
 import yfinance as yf
 from watchlist import FALLBACK_SYMBOLS 
 from watchlist import ALERT_WATCHLIST
-from watchlist import BAD_SYMBOLS
+
 import tempfile
 yf.set_tz_cache_location(tempfile.mkdtemp())
 
@@ -301,7 +301,7 @@ def api_test_wa():
 def api_check_alerts():
     try:
         today_str = time.strftime("%Y-%m-%d")
-        symbols = [s for s in ALERT_WATCHLIST if s not in BAD_SYMBOLS]
+        symbols = [ ALERT_WATCHLIST ]
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
 
