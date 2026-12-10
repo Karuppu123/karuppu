@@ -12,9 +12,6 @@ import yfinance as yf
 from watchlist import FALLBACK_SYMBOLS 
 from watchlist import ALERT_WATCHLIST
 
-import tempfile
-yf.set_tz_cache_location(tempfile.mkdtemp())
-
 from flask import Flask, render_template, jsonify, request, send_file, Response
 
 os.makedirs("/tmp/py-yfinance", exist_ok=True)
@@ -275,8 +272,6 @@ def manifest():
 
 WA_PHONE = "917695887258"
 WA_API_KEY = "MFZxwhSxKUa9"
-MIN_ALERT_PCT = 6.0
-MAX_ALERT_PCT = 7.0
 
 ALERTED_TODAY = {}
 
@@ -296,12 +291,20 @@ def send_whatsapp_alert(message):
 def api_test_wa():
     reply = send_whatsapp_alert("✅ Test Alert: Python + Vercel + WhatsApp connected!")
     return jsonify({"status": "ok", "textmebot_reply": reply})
+    
+    
+
+
+
+MIN_ALERT_PCT = 6.0
+MAX_ALERT_PCT = 7.0
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
+        yf.set_tz_cache_location(tempfile.mkdtemp())
         today_str = time.strftime("%Y-%m-%d")
-        symbols = [ ALERT_WATCHLIST ]
+        symbols = ALERT_WATCHLIST
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
 
@@ -342,19 +345,18 @@ def api_check_alerts():
                 prev = float(prev_day["Close"].iloc[-1])
                 pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
-                                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
-                    msg = f"🚨 NSE 6%–7% Gain Alert: {sym} is UP 📈 +{pct}% (Live: ₹{round(price, 2)})"
+                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
+                    direction = "UP 📈"
+                    msg = f"🚨 NSE 6%-7% Alert: {sym} is {direction} +{pct}% (Live: ₹{round(price, 2)})"
                     send_whatsapp_alert(msg)
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
-                                    
             except Exception:
                 continue
 
         return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
-
         
         
 
