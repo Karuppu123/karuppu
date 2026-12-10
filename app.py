@@ -339,7 +339,7 @@ def api_check_alerts():
 
                 if abs(pct) >= ALERT_PCT:
                     direction = "UP 📈" if pct > 0 else "DOWN 📉"
-                    msg = f"🚨 NSE 5% Alert: {sym} is {direction} {pct}% (Live: ₹{round(price, 2)})"
+                    msg = f"🚨 NSE 7% Alert: {sym} is {direction} {pct}% (Live: ₹{round(price, 2)})"
                     send_whatsapp_alert(msg)
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
