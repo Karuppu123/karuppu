@@ -11,6 +11,8 @@ import openpyxl
 import yfinance as yf
 from watchlist import FALLBACK_SYMBOLS 
 from watchlist import ALERT_WATCHLIST
+import tempfile
+yf.set_tz_cache_location(tempfile.mkdtemp())
 
 from flask import Flask, render_template, jsonify, request, send_file, Response
 
