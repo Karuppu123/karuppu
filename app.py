@@ -525,9 +525,7 @@ ALERT_WATCHLIST = [     "SHALPAINTS", "TATASTEEL", "ETERNAL", "GOLDBEES", "SILVE
     "SYSTANGO","PRECAM"
                   ]
 
-        
 ALERTED_TODAY = {}
-
 
 def send_whatsapp_alert(message):
     try:
@@ -535,19 +533,15 @@ def send_whatsapp_alert(message):
             f"http://textmebot.com"
             f"?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
         )
-        res = requests.get(url, timeout=8)
-        print("TextMeBot response:", res.text)
+        requests.get(url, timeout=8)
         time.sleep(5)
     except Exception as e:
         print("WhatsApp error:", e)
-        
-
 
 @app.route("/api/test-wa", methods=["GET"])
 def api_test_wa():
-    send_whatsapp_alert("✅ Test Alert: Your NSE WhatsApp Bot is connected and working!")
-    return jsonify({"status": "ok", "message": "Test message sent to WhatsApp!"})
-
+    send_whatsapp_alert("✅ Test Alert: Python + Vercel + WhatsApp connected!")
+    return jsonify({"status": "ok", "message": "Test sent"})
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
@@ -606,6 +600,7 @@ def api_check_alerts():
         return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
+
         
         
 
