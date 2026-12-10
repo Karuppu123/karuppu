@@ -273,7 +273,7 @@ def manifest():
 WA_PHONE = "917695887258"
 WA_API_KEY = "MFZxwhSxKUa9"
 
-ALERTED_TODAY = {}
+
 
 def send_whatsapp_alert(message):
     try:
@@ -298,6 +298,7 @@ def api_test_wa():
 
 MIN_ALERT_PCT = 6.0
 MAX_ALERT_PCT = 7.0
+ALERTED_TODAY = {}
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
@@ -345,21 +346,18 @@ def api_check_alerts():
                 prev = float(prev_day["Close"].iloc[-1])
                 pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
-                                if 6.0 <= pct <= 7.0:
+                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
                     msg = f"🚨 NSE 6%-7% UP Alert: {sym} is UP 📈 +{pct}% (Live: ₹{round(price, 2)})"
                     send_whatsapp_alert(msg)
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
             except Exception:
                 continue
-                
 
         return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
         
-        
-
     
     
 
