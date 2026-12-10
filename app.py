@@ -392,13 +392,10 @@ def manifest():
             }
         ]
     })
-    # --- TEXTMEBOT WHATSAPP 5% ALERT CONFIG ---
-WA_PHONE = "917695887258"
+    WA_PHONE = "917695887258"
 WA_API_KEY = "MFZxwhSxKUa9"
 ALERT_PCT = 5.0
-
-# Add your favorite NSE symbols here (e.g., ["TATASTEEL", "BEL", "BHEL"]), or leave [] to scan FALLBACK_SYMBOLS
-ALERT_WATCHLIST = []
+ALERT_WATCHLIST = ["TATASTEEL", "BEL", "BHEL", "RELIANCE", "TCS"]  # Add your specific stocks here
 ALERTED_TODAY = {}
 
 def send_whatsapp_alert(message):
@@ -408,18 +405,18 @@ def send_whatsapp_alert(message):
             f"?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
         )
         requests.get(url, timeout=8)
-        time.sleep(5)  # 5-second delay recommended by TextMeBot to protect your WhatsApp account
-    except Exception:
-        pass
+        time.sleep(5)
+    except Exception as e:
+        print("WhatsApp error:", e)
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
-    today_str = time.strftime("%Y-%m-%d")
-    symbols = ALERT_WATCHLIST if ALERT_WATCHLIST else FALLBACK_SYMBOLS
-    tickers = [f"{s}.NS" for s in symbols]
-    triggered = []
-
     try:
+        today_str = time.strftime("%Y-%m-%d")
+        symbols = ALERT_WATCHLIST if ALERT_WATCHLIST else FALLBACK_SYMBOLS[:30]
+        tickers = [f"{s}.NS" for s in symbols]
+        triggered = []
+
         df = yf.download(
             tickers,
             period="5d",
@@ -428,6 +425,7 @@ def api_check_alerts():
             threads=True,
             progress=False,
         )
+
         for sym in symbols:
             alert_key = f"{sym}_{today_str}"
             if alert_key in ALERTED_TODAY:
@@ -464,15 +462,11 @@ def api_check_alerts():
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
             except Exception:
                 continue
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
 
-    return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
-    
-url = (
-    f"http://textmebot.com"
-    f"?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
-)
+        return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
+    except Exception as err:
+        return jsonify({"status": "error", "details": str(err)}), 200
+        
 
     
     
