@@ -529,15 +529,14 @@ ALERTED_TODAY = {}
 
 def send_whatsapp_alert(message):
     try:
-        url = (
-            f"http://textmebot.com"
-            f"?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
-        )
+        base_url = "http://" + "api." + "textmebot.com" + "/send.php"
+        url = f"{base_url}?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
         res = requests.get(url, timeout=10)
         time.sleep(6)
         return res.text
     except Exception as e:
         return str(e)
+        
         
 
 @app.route("/api/test-wa", methods=["GET"])
