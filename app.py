@@ -533,15 +533,16 @@ def send_whatsapp_alert(message):
             f"http://textmebot.com"
             f"?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
         )
-        requests.get(url, timeout=8)
-        time.sleep(5)
+        res = requests.get(url, timeout=10)
+        time.sleep(6)  # TextMeBot requires at least 5 seconds between messages
+        return res.text
     except Exception as e:
-        print("WhatsApp error:", e)
+        return str(e)
 
 @app.route("/api/test-wa", methods=["GET"])
 def api_test_wa():
-    send_whatsapp_alert("✅ Test Alert: Python + Vercel + WhatsApp connected!")
-    return jsonify({"status": "ok", "message": "Test sent"})
+    reply = send_whatsapp_alert("✅ Test Alert: Python + Vercel + WhatsApp connected!")
+    return jsonify({"status": "ok", "textmebot_reply": reply})
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
