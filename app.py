@@ -524,25 +524,16 @@ ALERT_WATCHLIST = [     "SHALPAINTS", "TATASTEEL", "ETERNAL", "GOLDBEES", "SILVE
     "SHUKRAMED","C2C","BI","NRL","KALAMANDIR","PRAMODINI","PHANTOMFX","ARABIAN","KARNIKA",
     "SYSTANGO","PRECAM"
                   ]
-
 ALERTED_TODAY = {}
 
 def send_whatsapp_alert(message):
     try:
         base_url = "http://" + "api." + "textmebot.com" + "/send.php"
         url = f"{base_url}?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
-        res = requests.get(url, timeout=10)
-        time.sleep(6)
+        res = requests.get(url, timeout=8)
         return res.text
     except Exception as e:
         return str(e)
-        
-        
-
-@app.route("/api/test-wa", methods=["GET"])
-def api_test_wa():
-    reply = send_whatsapp_alert("✅ Test Alert: Python + Vercel + WhatsApp connected!")
-    return jsonify({"status": "ok", "textmebot_reply": reply})
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
@@ -597,7 +588,6 @@ def api_check_alerts():
             except Exception:
                 continue
 
-        # Send ONE combined WhatsApp message for all +5% gainers
         if alert_lines:
             msg = "🚨 NSE +5% Gain Alerts:\n" + "\n".join(alert_lines)
             send_whatsapp_alert(msg)
@@ -606,10 +596,6 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
         
-        
-        
-
-    
     
 
 if __name__ == "__main__":
