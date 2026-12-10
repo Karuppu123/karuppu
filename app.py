@@ -595,6 +595,18 @@ def api_check_alerts():
                     send_whatsapp_alert(msg)
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
+                                    if pct >= ALERT_PCT:
+                    msg = f"🚨 NSE +5% Gain Alert: {sym} is UP 📈 +{pct}% (Live: ₹{round(price, 2)})"
+                    send_whatsapp_alert(msg)
+                    ALERTED_TODAY[alert_key] = True
+                    triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
+            except Exception:
+                continue
+
+        return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
+    except Exception as err:
+        return jsonify({"status": "error", "details": str(err)}), 200
+        
             except Exception:
                 continue
 
