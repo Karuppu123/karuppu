@@ -535,10 +535,12 @@ def send_whatsapp_alert(message):
             f"http://textmebot.com"
             f"?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
         )
-        requests.get(url, timeout=8)
+        res = requests.get(url, timeout=8)
+        print("TextMeBot response:", res.text)
         time.sleep(5)
     except Exception as e:
         print("WhatsApp error:", e)
+        
 
 
 @app.route("/api/test-wa", methods=["GET"])
