@@ -469,6 +469,10 @@ def api_check_alerts():
 
     return jsonify({"status": "ok", "checked": len(symbols), "alerts_sent": triggered})
     
+url = (
+    f"http://textmebot.com"
+    f"?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
+)
 
     
     
