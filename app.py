@@ -589,13 +589,8 @@ def api_check_alerts():
                 prev = float(prev_day["Close"].iloc[-1])
                 pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
-                if abs(pct) >= ALERT_PCT:
-                    direction = "UP 📈" if pct > 0 else "DOWN 📉"
-                    msg = f"🚨 NSE 5% Alert: {sym} is {direction} {pct}% (Live: ₹{round(price, 2)})"
-                    send_whatsapp_alert(msg)
-                    ALERTED_TODAY[alert_key] = True
-                    triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
-                                    if pct >= ALERT_PCT:
+                
+         if pct >= ALERT_PCT:
                     msg = f"🚨 NSE +5% Gain Alert: {sym} is UP 📈 +{pct}% (Live: ₹{round(price, 2)})"
                     send_whatsapp_alert(msg)
                     ALERTED_TODAY[alert_key] = True
