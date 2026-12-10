@@ -524,6 +524,11 @@ ALERT_WATCHLIST = [     "SHALPAINTS", "TATASTEEL", "ETERNAL", "GOLDBEES", "SILVE
     "SHUKRAMED","C2C","BI","NRL","KALAMANDIR","PRAMODINI","PHANTOMFX","ARABIAN","KARNIKA",
     "SYSTANGO","PRECAM"
                   ]
+@app.route("/api/test-wa", methods=["GET"])
+def api_test_wa():
+    send_whatsapp_alert("✅ Test Alert: Your NSE WhatsApp Bot is connected and working!")
+    return jsonify({"status": "ok", "message": "Test message sent to WhatsApp!"})
+    
 # Add your specific stocks here
 ALERTED_TODAY = {}
 
