@@ -14,6 +14,7 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
 
+
 def _load_sent_cache():
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -26,6 +27,7 @@ def _load_sent_cache():
         pass
     return set()
 
+
 def _save_sent_cache(sent_set):
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -33,6 +35,7 @@ def _save_sent_cache(sent_set):
             json.dump({"date": today_str, "titles": list(sent_set)}, f)
     except Exception:
         pass
+
 
 def fetch_all_fresh_news(query="NSE OR BSE OR Nifty OR Sensex stock market", max_age_mins=MAX_AGE_MINUTES):
     """Fetches ALL fresh headlines published within the last `max_age_mins` minutes."""
@@ -65,6 +68,7 @@ def fetch_all_fresh_news(query="NSE OR BSE OR Nifty OR Sensex stock market", max
     # Sort newest first
     articles.sort(key=lambda x: x["mins_ago"])
     return articles
+
 
 def get_all_new_updates_messages(symbol="", max_age_mins=MAX_AGE_MINUTES):
     """Returns WhatsApp message chunks containing ALL unseen updates in the time window."""
