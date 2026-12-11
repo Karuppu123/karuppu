@@ -306,7 +306,38 @@ def api_test_wa():
 BATCH_INDEX = 0
 BATCH_SIZE = 100
 
-@app.route("/api/check-alerts", methods=["GET"])
+LOCAL_CACHE = {}
+
+def get_alerted_today_set(today_str):
+    alerted = {k for k in LOCAL_CACHE if k.endswith(today_str)}
+    kv_url = os.environ.get("KV_REST_API_URL")
+    kv_token = os.environ.get("KV_REST_API_TOKEN")
+    if kv_url and kv_token:
+        try:
+            r = requests.get(
+                f"{kv_url}/smembers/alerted_{today_str}",
+                headers={"Authorization": f"Bearer {kv_token}"},
+                timeout=3,
+            ).json()
+            for sym in (r.get("result") or []):
+                alerted.add(f"{sym}_{today_str}")
+                LOCAL_CACHE[f"{sym}_{today_str}"] = True
+        except Exception:
+            pass
+    return alerted
+
+def mark_stock_alerted(sym, today_str):
+    LOCAL_CACHE[f"{sym}_{today_str}"] = True
+    kv_url = os.environ.get("KV_REST_API_URL")
+    kv_token = os.environ.get("KV_REST_API_TOKEN")
+    if kv_url and kv_token:
+        try:
+            headers = {"Authorization": f"Bearer {kv_token}"}
+            requests.get(f"{kv_url}/sadd/alerted_{today_str}/{sym}", headers=headers, timeout=3)
+            requests.get(f"{kv_url}/expire/alerted_{today_str}/86400", headers=headers, timeout=3)
+        except Exception:
+            pass
+            
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
