@@ -99,7 +99,6 @@ def _fetch_exchange_announcements(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     return articles, debug_info
 
-
 def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
     feeds = [
         "https://economictimes." + "indiatimes.com" + "/markets/stocks/rssfeeds/2146842.cms",
@@ -143,4 +142,44 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
             continue
 
     return articles
+
+def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
+    clean_sym = symbol.strip().upper()
+
+    filing_items, filing_debug = _fetch_exchange_announcements(symbol=clean_sym, max_age_mins=max_age_mins)
+    news_items = _fetch_market_news(symbol=clean_sym, max_age_mins=max_age_mins)
+
+    combined = filing_items + news_items
+    combined.sort(key=lambda x: x["mins_ago"])
+
+    sent_today = _load_sent_cache()
+    new_lines = []
+    seen_now = set()
+
+    for art in combined:
+        if art["title"] not in sent_today and art["title"] not in seen_now:
+            sent_today.add(art["title"])
+            seen_now.add(art["title"])
+            tag = "🏛️ [Filing]" if art["source"] == "FILING" else "📰 [News]"
+            inline_link = f" — {art['link']}" if art.get("link") else ""
+            new_lines.append(f"• {tag} {art['title']} ({art['mins_ago']}m ago){inline_link}")
+
+    debug = {
+        "announcements_matched": len(filing_items),
+        "news_matched": len(news_items),
+        "new_unsent": len(new_lines),
+        **filing_debug,
+    }
+
+    if not new_lines:
+        return None, [], debug
+
+    _save_sent_cache(sent_today)
+
+    header = f"⚡ *All New {clean_sym or 'NSE/BSE'} News & Filings (Last {max_age_mins}m):*\n"
+    message = header + "\n".join(new_lines[:15])
+    if len(new_lines) > 15:
+        message += f"\n...and {len(new_lines) - 15} more updates."
+
+    return message, new_lines, debug
     
