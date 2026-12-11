@@ -35,34 +35,49 @@ PRICE_CACHE = {}
 
 
 
+EXCLUDED_SERIES = {"ST", "BE", "SM", "RR", "BZ", "IT", "GC"}
+EXCLUDED_SUFFIXES = ("-ST", "-BE", "-SM", "-RR", "-BZ")
+
 def get_all_nse_symbols():
     global ALL_SYMBOLS, SYM_TIME
     if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
         return ALL_SYMBOLS
 
-    urls = [
-        "https://nseindia.com",
-        "https://nseindia.com",
+    # Only fetch Mainboard Equities CSV (do NOT fetch SME_EQUITY_L.csv)
+    url = "https://nseindia.com"
+    try:
+        r = SESSION.get(url, timeout=8)
+        if r.status_code == 200 and "SYMBOL" in r.text[:200]:
+            reader = csv.DictReader(io.StringIO(r.text))
+            syms = []
+            for row in reader:
+                sym = (row.get("SYMBOL") or "").strip().upper()
+                ser = (row.get(" SERIES") or row.get("SERIES") or "").strip().upper()
+
+                # Keep ONLY regular EQ stocks; block ST, BE, SM, RR
+                if (
+                    sym
+                    and ser == "EQ"
+                    and ser not in EXCLUDED_SERIES
+                    and not sym.endswith(EXCLUDED_SUFFIXES)
+                ):
+                    syms.append(sym)
+
+            if len(syms) > 100:
+                ALL_SYMBOLS = sorted(list(set(syms)))
+                SYM_TIME = time.time()
+                return ALL_SYMBOLS
+    except Exception:
+        pass
+
+    # Filter fallback list too just in case
+    clean_fallback = [
+        s.strip().upper()
+        for s in FALLBACK_SYMBOLS
+        if not s.strip().upper().endswith(EXCLUDED_SUFFIXES)
     ]
-    for url in urls:
-        try:
-            r = SESSION.get(url, timeout=8)
-            if r.status_code == 200 and "SYMBOL" in r.text[:200]:
-                reader = csv.DictReader(io.StringIO(r.text))
-                syms = [
-                    row["SYMBOL"].strip().upper()
-                    for row in reader
-                    if row.get("SERIES", "").strip() == "EQ" and row.get("SYMBOL")
-                ]
-                if len(syms) > 100:
-                    ALL_SYMBOLS = sorted(list(set(syms)))
-                    SYM_TIME = time.time()
-                    return ALL_SYMBOLS
-        except Exception:
-            continue
-
-    return ALL_SYMBOLS or sorted(list(set(FALLBACK_SYMBOLS)))
-
+    return ALL_SYMBOLS or sorted(list(set(clean_fallback)))
+    
 
 @app.route("/")
 def index():
@@ -305,6 +320,11 @@ def api_check_alerts():
     try:
         today_str = time.strftime("%Y-%m-%d")
         all_syms = ALERT_WATCHLIST
+        all_syms = [
+            s.strip().upper()
+            for s in ALERT_WATCHLIST
+            if not s.strip().upper().endswith(("-ST", "-BE", "-SM", "-RR", "-BZ"))
+        ]
 
         # Advances to the next 100-stock batch every minute (11 batches = 11 mins full cycle)
         total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
