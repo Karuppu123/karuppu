@@ -299,21 +299,25 @@ def api_test_wa():
 
 BATCH_INDEX = 0
 BATCH_SIZE = 75
+BATCH_SIZE = 75
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
-    global BATCH_INDEX
     try:
         today_str = time.strftime("%Y-%m-%d")
         all_syms = ALERT_WATCHLIST
 
-        start = BATCH_INDEX * BATCH_SIZE
+        # Advances to the next 75-stock batch every minute (11 batches = 11 mins full cycle)
+        total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
+        current_batch = int(time.time() // 60) % total_batches
+        start = current_batch * BATCH_SIZE
         symbols = all_syms[start : start + BATCH_SIZE]
-        BATCH_INDEX = (BATCH_INDEX + 1) if (start + BATCH_SIZE) < len(all_syms) else 0
 
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
         alert_lines = []
+        # ... keep your existing yf.download and 6%–7% check loop below ...
+        
 
         df = yf.download(
             tickers,
