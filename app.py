@@ -405,28 +405,29 @@ def api_check_alerts():
 SENT_NEWS_LINKS = set()
 
 
-def fetch_stock_news(symbol, limit=3):
-  """Fetches latest live news headlines for an NSE stock via Google News RSS."""
-  query = urllib.parse.quote(f"{symbol} NSE share price news")
-  rss_url = f"https://google.com{query}&hl=en-IN&gl=IN&ceid=IN:en"
-
+def fetch_stock_news(symbol, limit=2):
+  query = urllib.parse.quote(f"{symbol} NSE stock news")
+  rss_url = (
+      "https://"
+      + "https://google.com"
+      + query
+      + "&hl=en-IN&gl=IN&ceid=IN:en"
+  )
   headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-  resp = requests.get(rss_url, headers=headers, timeout=10)
+  resp = requests.get(rss_url, headers=headers, timeout=8)
   resp.raise_for_status()
 
   root = ET.fromstring(resp.content)
   articles = []
   for item in root.findall("./channel/item")[:limit]:
-    title = item.find("title").text
-    link = item.find("link").text
-    pub_date = item.find("pubDate").text
-    articles.append({
-        "symbol": symbol,
-        "title": title,
-        "link": link,
-        "date": pub_date,
-    })
+    title = item.find("title").text or ""
+    link = item.find("link").text or ""
+    pub_date = item.find("pubDate").text or ""
+    articles.append(
+        {"symbol": symbol, "title": title, "link": link, "date": pub_date}
+    )
   return articles
+    
     
 
 
