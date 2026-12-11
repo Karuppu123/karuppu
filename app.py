@@ -275,8 +275,8 @@ def manifest():
 WA_PHONE = "917695887258"
 WA_API_KEY = "MFZxwhSxKUa9"
 
-MIN_ALERT_PCT = 4.0
-MAX_ALERT_PCT = 5.0
+MIN_ALERT_PCT = 5.0
+MAX_ALERT_PCT = 7.0
 ALERTED_TODAY = {}
 BAD_SYMBOLS = set()
 
@@ -298,8 +298,7 @@ def api_test_wa():
     return jsonify({"status": "ok", "textmebot_reply": reply})
 
 BATCH_INDEX = 0
-BATCH_SIZE = 75
-BATCH_SIZE = 75
+BATCH_SIZE = 100
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
@@ -307,7 +306,7 @@ def api_check_alerts():
         today_str = time.strftime("%Y-%m-%d")
         all_syms = ALERT_WATCHLIST
 
-        # Advances to the next 75-stock batch every minute (11 batches = 11 mins full cycle)
+        # Advances to the next 100-stock batch every minute (11 batches = 11 mins full cycle)
         total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
         current_batch = int(time.time() // 60) % total_batches
         start = current_batch * BATCH_SIZE
@@ -316,7 +315,7 @@ def api_check_alerts():
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
         alert_lines = []
-        # ... keep your existing yf.download and 6%–7% check loop below ...
+        # ... keep your existing yf.download and 5%–7% check loop below ...
         
 
         df = yf.download(
@@ -364,7 +363,7 @@ def api_check_alerts():
                 continue
 
         if alert_lines:
-            msg = "🚨 NSE 6%–7% Gain Alerts:\n" + "\n".join(alert_lines)
+            msg = "🚨 NSE 5%–7% Gain Alerts:\n" + "\n".join(alert_lines)
             send_whatsapp_alert(msg)
 
         return jsonify({
