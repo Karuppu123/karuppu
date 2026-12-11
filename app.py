@@ -407,20 +407,27 @@ SENT_NEWS_LINKS = set()
 
 def fetch_stock_news(symbol, limit=3):
   """Fetches latest live news headlines for an NSE stock via Google News RSS."""
-  query = urllib.parse.quote(f"{symbol} NSE stock news")
+  query = urllib.parse.quote(f"{symbol} NSE share price news")
   rss_url = f"https://google.com{query}&hl=en-IN&gl=IN&ceid=IN:en"
 
-  headers = {"User-Agent": "Mozilla/5.0"}
+  headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
   resp = requests.get(rss_url, headers=headers, timeout=10)
-  root = ET.fromstring(resp.content)
+  resp.raise_for_status()
 
+  root = ET.fromstring(resp.content)
   articles = []
   for item in root.findall("./channel/item")[:limit]:
     title = item.find("title").text
     link = item.find("link").text
     pub_date = item.find("pubDate").text
-    articles.append({"symbol": symbol, "title": title, "link": link, "date": pub_date})
+    articles.append({
+        "symbol": symbol,
+        "title": title,
+        "link": link,
+        "date": pub_date,
+    })
   return articles
+    
 
 
 @app.route("/api/check-news", methods=["GET", "POST"])
