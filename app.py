@@ -10,9 +10,7 @@ from flask import Response
 import tempfile
 import openpyxl
 import yfinance as yf
-from watchlist import FALLBACK_SYMBOLS 
-
-from watchlist import DEAD_TICKERS
+from watchlist import FALLBACK_SYMBOLS, ALERT_WATCHLIST, DEAD_TICKERS
 
 
 from flask import Flask, render_template, jsonify, request, send_file, Response
