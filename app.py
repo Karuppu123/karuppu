@@ -396,23 +396,93 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
         
+import json
+import urllib.parse
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+
+NEWS_CACHE_FILE = "/tmp/sent_news.json"
+
+def _load_sent_news():
+    today_str = time.strftime("%Y-%m-%d")
+    try:
+        if os.path.exists(NEWS_CACHE_FILE):
+            with open(NEWS_CACHE_FILE, "r") as f:
+                data = json.load(f)
+                if data.get("date") == today_str:
+                    return set(data.get("titles", []))
+    except Exception:
+        pass
+    return set()
+
+def _save_sent_news(sent_set):
+    today_str = time.strftime("%Y-%m-%d")
+    try:
+        with open(NEWS_CACHE_FILE, "w") as f:
+            json.dump({"date": today_str, "titles": list(sent_set)}, f)
+    except Exception:
+        pass
+
 @app.route("/api/check-news", methods=["GET"])
 def api_check_news():
     try:
         symbol = request.args.get("symbol", "").strip().upper()
         mins = int(request.args.get("mins", 60))
-        messages, updates, debug = get_all_new_updates_messages(symbol=symbol, max_age_mins=mins)
+        query = f"{symbol} share NSE" if symbol else "NSE stock market India"
 
-        for msg in messages:
-            send_whatsapp_alert(msg)
+        # Build Google News RSS URL safely
+        rss_url = (
+            "https://news." + "google.com"
+            + "/rss/search?q="
+            + urllib.parse.quote(query)
+            + "&hl=en-IN&gl=IN&ceid=IN:en"
+        )
+
+        res = SESSION.get(rss_url, timeout=10)
+        res.raise_for_status()
+        root = ET.fromstring(res.text)
+
+        now_utc = datetime.now(timezone.utc)
+        all_items = root.findall("./channel/item")
+        fresh_articles = []
+
+        for item in all_items:
+            title = (item.findtext("title") or "").strip()
+            pub_date_str = (item.findtext("pubDate") or "").strip()
+            if not title or not pub_date_str:
+                continue
+            try:
+                pub_dt = parsedate_to_datetime(pub_date_str)
+                age_mins = (now_utc - pub_dt).total_seconds() / 60.0
+                if -10 <= age_mins <= mins:
+                    fresh_articles.append((max(0, int(round(age_mins))), title))
+            except Exception:
+                continue
+
+        fresh_articles.sort(key=lambda x: x[0])
+
+        sent_today = _load_sent_news()
+        new_lines = []
+        for age_m, title in fresh_articles:
+            if title not in sent_today:
+                sent_today.add(title)
+                new_lines.append(f"• {title} ({age_m}m ago)")
+
+        if new_lines:
+            _save_sent_news(sent_today)
+            header = f"⚡ *All New {symbol or 'NSE'} Updates (Last {mins}m):*\n"
+            for i in range(0, len(new_lines), 15):
+                batch = "\n".join(new_lines[i : i + 15])
+                send_whatsapp_alert((header if i == 0 else "") + batch)
 
         return jsonify({
             "status": "ok",
             "symbol": symbol or "NSE_MARKET",
             "window_mins": mins,
-            "new_updates_sent": len(updates),
-            "updates": updates,
-            "debug": debug,
+            "total_rss_items": len(all_items),
+            "new_updates_sent": len(new_lines),
+            "updates": new_lines,
         })
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
