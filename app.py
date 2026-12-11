@@ -12,7 +12,8 @@ import openpyxl
 import yfinance as yf
 from watchlist import FALLBACK_SYMBOLS 
 from watchlist import ALERT_WATCHLIST
-from new import get_new_updates_message
+from new import get_all_new_updates_messages
+
 
 
 from flask import Flask, render_template, jsonify, request, send_file, Response
