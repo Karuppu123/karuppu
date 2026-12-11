@@ -9,7 +9,7 @@ import requests
 from watchlist import ALERT_WATCHLIST
 
 CACHE_FILE = "/tmp/sent_news.json"
-MAX_AGE_MINUTES = 120  # 2-hour lookback + duplicate cache = zero missed news between hourly runs
+MAX_AGE_MINUTES = 120
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -39,7 +39,6 @@ def _save_sent_cache(sent_set):
         pass
 
 def _fetch_nse_filings(symbol="", max_age_mins=MAX_AGE_MINUTES):
-    """Fetches official NSE Corporate Announcements using a cookie session."""
     nse_home = "https://www." + "nseindia.com"
     nse_rss = "https://nsearchives." + "nseindia.com" + "/content/RSS/Online_announcements.xml"
     watchlist_set = {s.strip().upper() for s in ALERT_WATCHLIST if s.strip()}
@@ -49,9 +48,7 @@ def _fetch_nse_filings(symbol="", max_age_mins=MAX_AGE_MINUTES):
     try:
         sess = requests.Session()
         sess.headers.update(HEADERS)
-        # Step 1: Visit NSE homepage first to acquire session cookies
         sess.get(nse_home, timeout=6)
-        # Step 2: Fetch the official announcements XML
         res = sess.get(nse_rss, timeout=8)
         if res.status_code != 200 or "<item>" not in res.text:
             return []
@@ -59,6 +56,7 @@ def _fetch_nse_filings(symbol="", max_age_mins=MAX_AGE_MINUTES):
         root = ET.fromstring(res.text)
         for item in root.findall("./channel/item"):
             title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
             pub_date_str = (item.findtext("pubDate") or "").strip()
             if not title or not pub_date_str:
                 continue
@@ -81,6 +79,7 @@ def _fetch_nse_filings(symbol="", max_age_mins=MAX_AGE_MINUTES):
                 articles.append({
                     "source": "NSE",
                     "title": title,
+                    "link": link,
                     "mins_ago": max(0, int(round(age_mins))),
                 })
     except Exception:
@@ -89,7 +88,6 @@ def _fetch_nse_filings(symbol="", max_age_mins=MAX_AGE_MINUTES):
     return articles
 
 def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
-    """Fetches fresh market headlines from Economic Times Markets, Moneycontrol & Google News."""
     feeds = []
     if symbol:
         q = urllib.parse.quote(f"{symbol} share NSE")
@@ -112,6 +110,7 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
             for item in root.findall("./channel/item"):
                 title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
                 pub_date_str = (item.findtext("pubDate") or "").strip()
                 if not title or not pub_date_str:
                     continue
@@ -126,6 +125,7 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
                     articles.append({
                         "source": "NEWS",
                         "title": title,
+                        "link": link,
                         "mins_ago": max(0, int(round(age_mins))),
                     })
         except Exception:
@@ -134,7 +134,6 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
     return articles
 
 def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
-    """Returns (whatsapp_message_or_None, list_of_updates, debug_stats)."""
     clean_sym = symbol.strip().upper()
 
     nse_items = _fetch_nse_filings(symbol=clean_sym, max_age_mins=max_age_mins)
@@ -152,7 +151,8 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
             sent_today.add(art["title"])
             seen_now.add(art["title"])
             tag = "🏛️ [NSE]" if art["source"] == "NSE" else "📰 [News]"
-            new_lines.append(f"• {tag} {art['title']} ({art['mins_ago']}m ago)")
+            link_line = f"\n  🔗 {art['link']}" if art.get("link") else ""
+            new_lines.append(f"• {tag} {art['title']} ({art['mins_ago']}m ago){link_line}")
 
     debug = {
         "nse_announcements_matched": len(nse_items),
@@ -165,10 +165,11 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     _save_sent_cache(sent_today)
 
+    # Cap at 10 items per message when links are included so WhatsApp URL length stays safe
     header = f"⚡ *All New {clean_sym or 'NSE'} News & Filings (Last {max_age_mins}m):*\n"
-    message = header + "\n".join(new_lines[:20])
-    if len(new_lines) > 20:
-        message += f"\n...and {len(new_lines) - 20} more updates."
+    message = header + "\n".join(new_lines[:10])
+    if len(new_lines) > 10:
+        message += f"\n...and {len(new_lines) - 10} more updates."
 
     return message, new_lines, debug
     
