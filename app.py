@@ -6,6 +6,9 @@ import time
 import requests
 import struct
 import zlib
+import urllib.parse
+import xml.etree.ElementTree as ET
+from flask import jsonify, request
 from flask import Response
 import tempfile
 import openpyxl
@@ -397,6 +400,61 @@ def api_check_alerts():
 
 
 
+
+# Keep track of already-sent news URLs so you don't get duplicate WhatsApp messages
+SENT_NEWS_LINKS = set()
+
+
+def fetch_stock_news(symbol, limit=3):
+  """Fetches latest live news headlines for an NSE stock via Google News RSS."""
+  query = urllib.parse.quote(f"{symbol} NSE stock news")
+  rss_url = f"https://google.com{query}&hl=en-IN&gl=IN&ceid=IN:en"
+
+  headers = {"User-Agent": "Mozilla/5.0"}
+  resp = requests.get(rss_url, headers=headers, timeout=10)
+  root = ET.fromstring(resp.content)
+
+  articles = []
+  for item in root.findall("./channel/item")[:limit]:
+    title = item.find("title").text
+    link = item.find("link").text
+    pub_date = item.find("pubDate").text
+    articles.append({"symbol": symbol, "title": title, "link": link, "date": pub_date})
+  return articles
+
+
+@app.route("/api/check-news", methods=["GET", "POST"])
+def check_news_24_7():
+  # Pass your watchlist symbols via POST JSON or default to top tracked stocks
+  data = request.get_json(silent=True) or {}
+  symbols = data.get("symbols", ["RELIANCE", "HDFCBANK", "KOTAKBANK", "HINDALCO", "STLTECH"])
+
+  new_alerts = []
+  for sym in symbols:
+    try:
+      articles = fetch_stock_news(sym, limit=2)
+      for art in articles:
+        if art["link"] not in SENT_NEWS_LINKS:
+          SENT_NEWS_LINKS.add(art["link"])
+
+          # Format WhatsApp message
+          msg = (
+              f"📰 *NSE LIVE NEWS: {sym}*\n"
+              f"{art['title']}\n"
+              f"🕒 {art['date']}\n"
+              f"🔗 {art['link']}"
+          )
+
+          # Call your existing WhatsApp sending function here:
+          # send_whatsapp_message(msg)
+
+          new_alerts.append(art)
+      time.sleep(0.3)  # Prevent rate-limiting
+    except Exception as e:
+      print(f"News error for {sym}: {e}")
+
+  return jsonify({"status": "ok", "new_alerts_sent": len(new_alerts), "alerts": new_alerts})
+    
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
