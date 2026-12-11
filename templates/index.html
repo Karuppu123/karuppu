@@ -57,12 +57,25 @@
 <div class="container">
   <h1>NSE All Stocks Live Screener</h1>
   <div class="sub" id="statusText">Fetching NSE stock list automatically...</div>
-
   <div class="controls">
     <input type="text" id="searchInput" placeholder="Search symbol (e.g. TATA, BANK)..." oninput="renderTable()" />
     <button class="primary" onclick="refreshLoaded()">Refresh</button>
     <button class="purple" onclick="exportExcel()">Export Excel</button>
+    <button id="newsToggleBtn" onclick="toggleNewsPanel()">📰 Open News</button>
   </div>
+
+  <!-- Collapsible News & NSE Announcements Panel -->
+  <div id="newsPanel" style="display:none; margin-bottom:12px; padding:12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong style="font-size:13px; color:#0f172a;">⚡ Live NSE Filings & Market News</strong>
+      <div>
+        <button onclick="loadNewsPanel(true)" style="padding:4px 8px; font-size:12px;">↻ Reload</button>
+        <button onclick="toggleNewsPanel()" style="padding:4px 8px; font-size:12px; color:#dc2626;">✕ Close</button>
+      </div>
+    </div>
+    <div id="newsContent" style="font-size:13px; line-height:1.6; color:#334155;">Click "Open News" to load updates...</div>
+  </div>
+    
 
   <!-- Price Range Filter Bar -->
   <div class="range-bar">
@@ -301,7 +314,38 @@ function resetRemoved() {
     rebuildList();
     loadBatch(true);
 }
+  let newsOpen = false;
 
+  function toggleNewsPanel() {
+    newsOpen = !newsOpen;
+    const panel = document.getElementById("newsPanel");
+    const btn = document.getElementById("newsToggleBtn");
+    panel.style.display = newsOpen ? "block" : "none";
+    btn.textContent = newsOpen ? "✕ Close News" : "📰 Open News";
+    btn.classList.toggle("active", newsOpen);
+    if (newsOpen) {
+      loadNewsPanel();
+    }
+  }
+
+  async function loadNewsPanel() {
+    const box = document.getElementById("newsContent");
+    const sym = document.getElementById("searchInput").value.trim().toUpperCase();
+    box.innerHTML = "Loading latest NSE filings & news...";
+    try {
+      const url = sym ? `/api/check-news?symbol=${encodeURIComponent(sym)}&mins=360` : `/api/check-news?mins=360`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.updates && data.updates.length > 0) {
+        box.innerHTML = data.updates.map(line => `<div>${line}</div>`).join("");
+      } else {
+        box.innerHTML = "No new headlines or NSE announcements in the last 6 hours.";
+      }
+    } catch (e) {
+      box.innerHTML = "Failed to load news: " + e.message;
+    }
+  }
+    
 init();
 </script>
     <script>
