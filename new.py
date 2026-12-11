@@ -1,18 +1,20 @@
 import json
 import os
 import time
+import urllib.parse
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import requests
-import xml.etree.ElementTree as ET
-from urllib.parse import quote
 
 CACHE_FILE = "/tmp/sent_news.json"
-MAX_AGE_MINUTES = 60  # Only send news published in the last 60 minutes
+MAX_AGE_MINUTES = 60
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/rss+xml, application/xml, text/xml, */*",
 }
+
 
 def _load_sent_cache():
     today_str = time.strftime("%Y-%m-%d")
@@ -26,6 +28,7 @@ def _load_sent_cache():
         pass
     return set()
 
+
 def _save_sent_cache(sent_set):
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -34,40 +37,52 @@ def _save_sent_cache(sent_set):
     except Exception:
         pass
 
+
 def fetch_all_fresh_news(query="NSE stock market India", max_age_mins=MAX_AGE_MINUTES):
-    host = "https://news." + "google.com"
-    path = "/rss/search?q="
-    rss_url = f"{host}{path}{quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+    encoded_q = urllib.parse.quote(query)
+    rss_url = "https://google.com" + encoded_q + "&hl=en-IN&gl=IN&ceid=IN:en"
 
     articles = []
     now_utc = datetime.now(timezone.utc)
-
-    res = requests.get(rss_url, headers=HEADERS, timeout=10)
-    res.raise_for_status()
-    root = ET.fromstring(res.text)
-
-    all_items = root.findall("./channel/item")
-    for item in all_items:
-        title = (item.findtext("title") or "").strip()
-        pub_date_str = (item.findtext("pubDate") or "").strip()
-        if not title or not pub_date_str:
-            continue
-
-        pub_dt = parsedate_to_datetime(pub_date_str)
-        age_mins = (now_utc - pub_dt).total_seconds() / 60.0
-
-        if -10 <= age_mins <= max_age_mins:
-            articles.append({
-                "title": title,
-                "mins_ago": max(0, int(round(age_mins))),
-            })
-
-    articles.sort(key=lambda x: x["mins_ago"])
     debug = {
         "rss_url": rss_url,
-        "total_rss_items": len(all_items),
-        "matched_within_window": len(articles),
+        "total_rss_items": 0,
+        "matched_within_window": 0,
+        "fetch_error": None,
     }
+
+    try:
+        res = requests.get(rss_url, headers=HEADERS, timeout=10)
+        debug["http_status"] = res.status_code
+        res.raise_for_status()
+        root = ET.fromstring(res.text)
+
+        all_items = root.findall("./channel/item")
+        debug["total_rss_items"] = len(all_items)
+
+        for item in all_items:
+            title = (item.findtext("title") or "").strip()
+            pub_date_str = (item.findtext("pubDate") or "").strip()
+            if not title or not pub_date_str:
+                continue
+
+            try:
+                pub_dt = parsedate_to_datetime(pub_date_str)
+                age_mins = (now_utc - pub_dt).total_seconds() / 60.0
+            except Exception:
+                continue
+
+            if -10 <= age_mins <= max_age_mins:
+                articles.append({
+                    "title": title,
+                    "mins_ago": max(0, int(round(age_mins))),
+                })
+
+        articles.sort(key=lambda x: x["mins_ago"])
+        debug["matched_within_window"] = len(articles)
+    except Exception as exc:
+        debug["fetch_error"] = str(exc)
+
     return articles, debug
 
 
