@@ -10,7 +10,8 @@ from flask import Response
 import tempfile
 import openpyxl
 import yfinance as yf
-from watchlist import FALLBACK_SYMBOLS, ALERT_WATCHLIST, DEAD_TICKERS
+from watchlist import FALLBACK_SYMBOLS 
+from watchlist import ALERT_WATCHLIST
 
 
 from flask import Flask, render_template, jsonify, request, send_file, Response
@@ -277,14 +278,7 @@ WA_API_KEY = "MFZxwhSxKUa9"
 MIN_ALERT_PCT = 5.0
 MAX_ALERT_PCT = 7.0
 ALERTED_TODAY = {}
-
-ALERT_WATCHLIST = [
-    s.strip().upper()
-    for s in ALERT_WATCHLIST
-    if s.strip()
-    and not s.strip().upper().endswith(("-SM", "-ST", "-BE" "-RR"))
-    and s.strip().upper() not in DEAD_TICKERS
-]
+BAD_SYMBOLS = set()
 
 
 def send_whatsapp_alert(message):
@@ -306,64 +300,21 @@ def api_test_wa():
 BATCH_INDEX = 0
 BATCH_SIZE = 100
 
-LOCAL_CACHE = {}
-
-def get_alerted_today_set(today_str):
-    alerted = {k for k in LOCAL_CACHE if k.endswith(today_str)}
-    kv_url = os.environ.get("KV_REST_API_URL")
-    kv_token = os.environ.get("KV_REST_API_TOKEN")
-    if kv_url and kv_token:
-        try:
-            r = requests.get(
-                f"{kv_url}/smembers/alerted_{today_str}",
-                headers={"Authorization": f"Bearer {kv_token}"},
-                timeout=3,
-            ).json()
-            for sym in (r.get("result") or []):
-                alerted.add(f"{sym}_{today_str}")
-                LOCAL_CACHE[f"{sym}_{today_str}"] = True
-        except Exception:
-            pass
-    return alerted
-
-def mark_stock_alerted(sym, today_str):
-    LOCAL_CACHE[f"{sym}_{today_str}"] = True
-    kv_url = os.environ.get("KV_REST_API_URL")
-    kv_token = os.environ.get("KV_REST_API_TOKEN")
-    if kv_url and kv_token:
-        try:
-            headers = {"Authorization": f"Bearer {kv_token}"}
-            requests.get(f"{kv_url}/sadd/alerted_{today_str}/{sym}", headers=headers, timeout=3)
-            requests.get(f"{kv_url}/expire/alerted_{today_str}/86400", headers=headers, timeout=3)
-        except Exception:
-            pass
-            
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
         today_str = time.strftime("%Y-%m-%d")
+        all_syms = ALERT_WATCHLIST
 
-        # --- PASTE THIS BLOCK RIGHT HERE ---
-        source_list = ALERT_WATCHLIST if ALERT_WATCHLIST else FALLBACK_SYMBOLS
-        alerted_keys = get_alerted_today_set(today_str)
-        remaining_syms = [
-            s for s in source_list
-            if f"{s}_{today_str}" not in alerted_keys
-        ]
-
-        if not remaining_syms:
-            return jsonify({"status": "ok", "message": "All stocks alerted today", "remaining_count": 0})
-
-        total_batches = max(1, (len(remaining_syms) + BATCH_SIZE - 1) // BATCH_SIZE)
+        # Advances to the next 100-stock batch every minute (11 batches = 11 mins full cycle)
+        total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
         current_batch = int(time.time() // 60) % total_batches
         start = current_batch * BATCH_SIZE
-        symbols = remaining_syms[start : start + BATCH_SIZE]
-        # --- END OF PASTED BLOCK ---
+        symbols = all_syms[start : start + BATCH_SIZE]
 
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
         alert_lines = []
-        
         # ... keep your existing yf.download and 5%–7% check loop below ...
         
 
