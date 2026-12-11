@@ -307,20 +307,32 @@ BATCH_INDEX = 0
 BATCH_SIZE = 100
 
 @app.route("/api/check-alerts", methods=["GET"])
+@app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
         today_str = time.strftime("%Y-%m-%d")
-        all_syms = ALERT_WATCHLIST
 
-        # Advances to the next 100-stock batch every minute (11 batches = 11 mins full cycle)
-        total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
+        # --- PASTE THIS BLOCK RIGHT HERE ---
+        source_list = ALERT_WATCHLIST if ALERT_WATCHLIST else FALLBACK_SYMBOLS
+        alerted_keys = get_alerted_today_set(today_str)
+        remaining_syms = [
+            s for s in source_list
+            if f"{s}_{today_str}" not in alerted_keys
+        ]
+
+        if not remaining_syms:
+            return jsonify({"status": "ok", "message": "All stocks alerted today", "remaining_count": 0})
+
+        total_batches = max(1, (len(remaining_syms) + BATCH_SIZE - 1) // BATCH_SIZE)
         current_batch = int(time.time() // 60) % total_batches
         start = current_batch * BATCH_SIZE
-        symbols = all_syms[start : start + BATCH_SIZE]
+        symbols = remaining_syms[start : start + BATCH_SIZE]
+        # --- END OF PASTED BLOCK ---
 
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
         alert_lines = []
+        
         # ... keep your existing yf.download and 5%–7% check loop below ...
         
 
