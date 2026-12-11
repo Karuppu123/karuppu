@@ -12,6 +12,7 @@ import openpyxl
 import yfinance as yf
 from watchlist import FALLBACK_SYMBOLS 
 from watchlist import ALERT_WATCHLIST
+from new import get_new_updates_message
 
 
 from flask import Flask, render_template, jsonify, request, send_file, Response
@@ -395,7 +396,23 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
         
+@app.route("/api/check-news", methods=["GET"])
+def api_check_news():
+    symbol = request.args.get("symbol", "").strip().upper()
+    mins = int(request.args.get("mins", 60))  # Default: only last 60 mins
+    msg, updates = get_new_updates_message(symbol=symbol, limit=5, max_age_mins=mins)
 
+    if msg:
+        send_whatsapp_alert(msg)
+
+    return jsonify({
+        "status": "ok",
+        "symbol": symbol or "NSE_MARKET",
+        "window_mins": mins,
+        "new_updates_sent": len(updates),
+        "updates": updates
+    })
+    
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
