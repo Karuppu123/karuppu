@@ -430,7 +430,8 @@ def api_check_news():
     try:
         symbol = request.args.get("symbol", "").strip().upper()
         mins = int(request.args.get("mins", 60))
-        query = f"{symbol} share NSE" if symbol else "NSE stock market India"
+        query = f"{symbol} share NSE when:1h" if symbol else "NSE stock market when:1h"
+
 
         # Build Google News RSS URL safely
         rss_url = (
