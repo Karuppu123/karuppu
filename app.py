@@ -11,7 +11,8 @@ import tempfile
 import openpyxl
 import yfinance as yf
 from watchlist import FALLBACK_SYMBOLS 
-from watchlist import ALERT_WATCHLIST
+
+from watchlist import DEAD_TICKERS
 
 
 from flask import Flask, render_template, jsonify, request, send_file, Response
@@ -278,7 +279,14 @@ WA_API_KEY = "MFZxwhSxKUa9"
 MIN_ALERT_PCT = 5.0
 MAX_ALERT_PCT = 7.0
 ALERTED_TODAY = {}
-BAD_SYMBOLS = set()
+
+ALERT_WATCHLIST = [
+    s.strip().upper()
+    for s in ALERT_WATCHLIST
+    if s.strip()
+    and not s.strip().upper().endswith(("-SM", "-ST", "-RR"))
+    and s.strip().upper() not in DEAD_TICKERS
+]
 
 
 def send_whatsapp_alert(message):
