@@ -297,15 +297,26 @@ def api_test_wa():
     reply = send_whatsapp_alert("✅ Test Alert: Python + Vercel + WhatsApp connected!")
     return jsonify({"status": "ok", "textmebot_reply": reply})
 
+BATCH_INDEX = 0
+BATCH_SIZE = 75
+
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
+    global BATCH_INDEX
     try:
-        yf.set_tz_cache_location(tempfile.mkdtemp())
         today_str = time.strftime("%Y-%m-%d")
-        symbols = [s for s in ALERT_WATCHLIST if s not in BAD_SYMBOLS]
+        all_syms = ALERT_WATCHLIST  # Your full 700+ stock list
+        
+        # Pick the next 75 stocks in rotation
+        start = BATCH_INDEX * BATCH_SIZE
+        symbols = all_syms[start : start + BATCH_SIZE]
+        
+        # Move pointer to next batch (resets to 0 after reaching the end)
+        BATCH_INDEX = (BATCH_INDEX + 1) if (start + BATCH_SIZE) < len(all_syms) else 0
+        
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
-        bad_found = []
+        alert_lines = []
 
         df = yf.download(
             tickers,
@@ -315,6 +326,8 @@ def api_check_alerts():
             threads=True,
             progress=False,
         )
+        # ... rest of your 6%-7% check loop stays identical ...
+        
 
         for sym in symbols:
             alert_key = f"{sym}_{today_str}"
