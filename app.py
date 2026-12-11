@@ -278,6 +278,7 @@ WA_API_KEY = "MFZxwhSxKUa9"
 MIN_ALERT_PCT = 4.0
 MAX_ALERT_PCT = 5.0
 ALERTED_TODAY = {}
+BAD_SYMBOLS = set()
 
 
 def send_whatsapp_alert(message):
