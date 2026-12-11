@@ -398,24 +398,21 @@ def api_check_alerts():
         
 @app.route("/api/check-news", methods=["GET"])
 def api_check_news():
-    try:
-        symbol = request.args.get("symbol", "").strip().upper()
-        mins = int(request.args.get("mins", 60))
-        messages, updates = get_all_new_updates_messages(symbol=symbol, max_age_mins=mins)
+    symbol = request.args.get("symbol", "").strip().upper()
+    mins = int(request.args.get("mins", 60))  # Default: only last 60 mins
+    msg, updates = get_new_updates_message(symbol=symbol, limit=5, max_age_mins=mins)
 
-        for msg in messages:
-            send_whatsapp_alert(msg)
+    if msg:
+        send_whatsapp_alert(msg)
 
-        return jsonify({
-            "status": "ok",
-            "symbol": symbol or "NSE_MARKET",
-            "window_mins": mins,
-            "new_updates_sent": len(updates),
-            "updates": updates,
-        })
-    except Exception as err:
-        return jsonify({"status": "error", "details": str(err)}), 200
-        
+    return jsonify({
+        "status": "ok",
+        "symbol": symbol or "NSE_MARKET",
+        "window_mins": mins,
+        "new_updates_sent": len(updates),
+        "updates": updates
+    })
+    
     
 
 if __name__ == "__main__":
