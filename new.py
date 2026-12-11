@@ -8,12 +8,11 @@ import xml.etree.ElementTree as ET
 from urllib.parse import quote
 
 CACHE_FILE = "/tmp/sent_news.json"
-MAX_AGE_MINUTES = 60  # Last 1 hour
+MAX_AGE_MINUTES = 60  # Only send news published in the last 60 minutes
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
-
 
 def _load_sent_cache():
     today_str = time.strftime("%Y-%m-%d")
@@ -27,7 +26,6 @@ def _load_sent_cache():
         pass
     return set()
 
-
 def _save_sent_cache(sent_set):
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -36,47 +34,47 @@ def _save_sent_cache(sent_set):
     except Exception:
         pass
 
-
-def fetch_all_fresh_news(query="NSE OR BSE OR Nifty OR Sensex stock market", max_age_mins=MAX_AGE_MINUTES):
-    """Fetches ALL fresh headlines published within the last `max_age_mins` minutes."""
-    time_filter = "when:1h" if max_age_mins <= 60 else "when:1d"
-    fresh_query = f"{query} {time_filter}"
+def fetch_fresh_stock_news(query="NSE stock market India", limit=5, max_age_mins=MAX_AGE_MINUTES):
+    """Fetches ONLY fresh headlines published within the last `max_age_mins` minutes."""
+    # 'when:1h' tells Google News RSS to return only updates from the past 1 hour
+    fresh_query = f"{query} when:1h"
     rss_url = f"https://google.com{quote(fresh_query)}&hl=en-IN&gl=IN&ceid=IN:en"
     articles = []
     now_utc = datetime.now(timezone.utc)
 
-    res = requests.get(rss_url, headers=HEADERS, timeout=10)
-    res.raise_for_status()
-    root = ET.fromstring(res.text)
+    try:
+        res = requests.get(rss_url, headers=HEADERS, timeout=8)
+        if res.status_code == 200:
+            root = ET.fromstring(res.text)
+            for item in root.findall("./channel/item"):
+                title = (item.findtext("title") or "").strip()
+                pub_date_str = (item.findtext("pubDate") or "").strip()
+                if not title or not pub_date_str:
+                    continue
 
-    for item in root.findall("./channel/item"):
-        title = (item.findtext("title") or "").strip()
-        pub_date_str = (item.findtext("pubDate") or "").strip()
-        if not title or not pub_date_str:
-            continue
+                # Verify exact age in minutes
+                pub_dt = parsedate_to_datetime(pub_date_str)
+                age_mins = (now_utc - pub_dt).total_seconds() / 60.0
 
-        pub_dt = parsedate_to_datetime(pub_date_str)
-        age_mins = (now_utc - pub_dt).total_seconds() / 60.0
+                if 0 <= age_mins <= max_age_mins:
+                    articles.append({
+                        "title": title,
+                        "mins_ago": int(round(age_mins))
+                    })
+                    if len(articles) >= limit:
+                        break
+    except Exception:
+        pass
 
-        # Allow small clock skew (-5 mins) up to max_age_mins
-        if -5 <= age_mins <= max_age_mins:
-            articles.append({
-                "title": title,
-                "mins_ago": max(0, int(round(age_mins)))
-            })
-
-    # Sort newest first
-    articles.sort(key=lambda x: x["mins_ago"])
     return articles
 
-
-def get_all_new_updates_messages(symbol="", max_age_mins=MAX_AGE_MINUTES):
-    """Returns WhatsApp message chunks containing ALL unseen updates in the time window."""
+def get_new_updates_message(symbol="", limit=5, max_age_mins=MAX_AGE_MINUTES):
+    """Returns a WhatsApp message containing ONLY brand-new updates not yet sent today."""
     clean_sym = symbol.strip().upper()
-    query = f"{clean_sym} share OR stock NSE" if clean_sym else "NSE OR BSE OR Nifty OR Sensex stock market"
+    query = f"{clean_sym} share NSE" if clean_sym else "Indian stock market NSE breaking news"
 
     sent_today = _load_sent_cache()
-    fresh_articles = fetch_all_fresh_news(query=query, max_age_mins=max_age_mins)
+    fresh_articles = fetch_fresh_stock_news(query=query, limit=limit, max_age_mins=max_age_mins)
 
     new_lines = []
     for art in fresh_articles:
@@ -85,15 +83,9 @@ def get_all_new_updates_messages(symbol="", max_age_mins=MAX_AGE_MINUTES):
             new_lines.append(f"• {art['title']} ({art['mins_ago']}m ago)")
 
     if not new_lines:
-        return [], []
+        return None, []
 
     _save_sent_cache(sent_today)
-
-    header = f"⚡ *All New {clean_sym or 'NSE'} Updates (Last {max_age_mins}m):*\n"
-    chunks = []
-    for i in range(0, len(new_lines), 15):
-        batch = "\n".join(new_lines[i : i + 15])
-        chunks.append((header if i == 0 else "") + batch)
-
-    return chunks, new_lines
+    header = f"⚡ *New {clean_sym or 'NSE'} Update:*\n"
+    return header + "\n".join(new_lines), new_lines
     
