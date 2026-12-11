@@ -275,30 +275,8 @@ def manifest():
 WA_PHONE = "917695887258"
 WA_API_KEY = "MFZxwhSxKUa9"
 
-
-
-def send_whatsapp_alert(message):
-    try:
-        base_url = "http://" + "api." + "textmebot.com" + "/send.php"
-        url = f"{base_url}?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
-        res = requests.get(url, timeout=10)
-        time.sleep(6)
-        return res.text
-    except Exception as e:
-        return str(e)
-        
-        
-
-@app.route("/api/test-wa", methods=["GET"])
-def api_test_wa():
-    reply = send_whatsapp_alert("✅ Test Alert: Python + Vercel + WhatsApp connected!")
-    return jsonify({"status": "ok", "textmebot_reply": reply})
-    
-    
-
-
-MIN_ALERT_PCT = 6.0
-MAX_ALERT_PCT = 7.0
+MIN_ALERT_PCT = 4.0
+MAX_ALERT_PCT = 5.0
 ALERTED_TODAY = {}
 
 BAD_SYMBOLS = {
@@ -312,7 +290,7 @@ BAD_SYMBOLS = {
 
 def send_whatsapp_alert(message):
     try:
-        base_url = "http://textmebot.com"
+        base_url = "https://textmebot.com"
         url = f"{base_url}?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
         res = requests.get(url, timeout=10)
         time.sleep(6)
@@ -320,14 +298,10 @@ def send_whatsapp_alert(message):
     except Exception as e:
         return str(e)
 
-@app.route("/")
-def home():
-    return jsonify({"status": "running", "watchlist_count": len(ALERT_WATCHLIST)})
-
 @app.route("/api/test-wa", methods=["GET"])
-def test_wa():
-    res = send_whatsapp_alert("✅ Test alert from NSE 6%-7% Scanner")
-    return jsonify({"status": "sent", "response": res})
+def api_test_wa():
+    reply = send_whatsapp_alert("✅ Test Alert: Python + Vercel + WhatsApp connected!")
+    return jsonify({"status": "ok", "textmebot_reply": reply})
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
@@ -378,7 +352,7 @@ def api_check_alerts():
                 pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
                 if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
-                    msg = f"🚨 NSE 6%-7% UP Alert: {sym} is UP 📈 +{pct}% (Live: ₹{round(price, 2)})"
+                    msg = f"🚨 NSE 4%-5% UP Alert: {sym} is UP 📈 +{pct}% (Live: ₹{round(price, 2)})"
                     send_whatsapp_alert(msg)
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
@@ -395,9 +369,8 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
 
-
-
-
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
-    
+
+
+            
