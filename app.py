@@ -305,15 +305,12 @@ def api_check_alerts():
     global BATCH_INDEX
     try:
         today_str = time.strftime("%Y-%m-%d")
-        all_syms = ALERT_WATCHLIST  # Your full 700+ stock list
-        
-        # Pick the next 75 stocks in rotation
+        all_syms = ALERT_WATCHLIST
+
         start = BATCH_INDEX * BATCH_SIZE
         symbols = all_syms[start : start + BATCH_SIZE]
-        
-        # Move pointer to next batch (resets to 0 after reaching the end)
         BATCH_INDEX = (BATCH_INDEX + 1) if (start + BATCH_SIZE) < len(all_syms) else 0
-        
+
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
         alert_lines = []
@@ -326,8 +323,6 @@ def api_check_alerts():
             threads=True,
             progress=False,
         )
-        # ... rest of your 6%-7% check loop stays identical ...
-        
 
         for sym in symbols:
             alert_key = f"{sym}_{today_str}"
@@ -339,7 +334,6 @@ def api_check_alerts():
                 sub = df[ticker] if len(symbols) > 1 else df
                 sub = sub.dropna(subset=["Close"])
                 if sub.empty:
-                    bad_found.append(sym)
                     continue
 
                 if sub.index.tz is None:
@@ -359,22 +353,26 @@ def api_check_alerts():
                 pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
                 if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
-                    msg = f"🚨 NSE 4%-5% UP Alert: {sym} is UP 📈 +{pct}% (Live: ₹{round(price, 2)})"
-                    send_whatsapp_alert(msg)
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
+                    alert_lines.append(f"• {sym}: +{pct}% (₹{round(price, 2)})")
             except Exception:
-                bad_found.append(sym)
                 continue
+
+        if alert_lines:
+            msg = "🚨 NSE 6%–7% Gain Alerts:\n" + "\n".join(alert_lines)
+            send_whatsapp_alert(msg)
 
         return jsonify({
             "status": "ok",
+            "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
             "checked": len(symbols),
             "alerts_sent": triggered,
-            "bad_symbols": bad_found
         })
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
+        
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
