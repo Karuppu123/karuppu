@@ -38,66 +38,58 @@ def _save_sent_cache(sent_set):
         pass
 
 def _fetch_exchange_announcements(symbol="", max_age_mins=MAX_AGE_MINUTES):
-    """Fetches official Indian exchange corporate announcements (BSE API)."""
-    today_bse = time.strftime("%Y%m%d")
-    bse_api = "https://api." + "bseindia.com" + "/BseIndiaAPI/api/AnnSubCategoryGetData/w"
-    bse_url = (
-        f"{bse_api}?pageno=1&strCat=-1&strPrevDate={today_bse}"
-        f"&strScrip=&strSearch=P&strToDate={today_bse}&strType=C&subcategory=-1"
-    )
-    pdf_base = "https://www." + "bseindia.com" + "/xml-data/corpfiling/AttachLive/"
-
+    """Fetches official corporate announcements via open Indian financial RSS feeds (no 403 blocks)."""
+    filing_feeds = [
+        "https://www." + "moneycontrol.com" + "/rss/announcements.xml",
+        "https://economictimes." + "indiatimes.com" + "/markets/stocks/announcements/rssfeeds/2146843.cms",
+    ]
     watchlist_set = {s.strip().upper() for s in ALERT_WATCHLIST if s.strip()}
     articles = []
     now_utc = datetime.now(timezone.utc)
-    debug_info = {"bse_status": 0, "bse_raw_count": 0}
+    debug_info = {"filing_raw_count": 0}
 
-    try:
-        res = requests.get(bse_url, headers=HEADERS, timeout=8)
-        debug_info["bse_status"] = res.status_code
-        if res.status_code == 200 and res.text.strip().startswith("{"):
-            data = res.json()
-            rows = data.get("Table", [])
-            debug_info["bse_raw_count"] = len(rows)
+    for feed_url in filing_feeds:
+        try:
+            res = requests.get(feed_url, headers=HEADERS, timeout=8)
+            if res.status_code != 200:
+                continue
+            root = ET.fromstring(res.text)
+            items = root.findall("./channel/item")
+            debug_info["filing_raw_count"] += len(items)
 
-            for row in rows:
-                nsesym = (row.get("NSURL") or "").split("/")[-1].upper()
-                company = (row.get("SLONGNAME") or "").strip()
-                headline = (row.get("NEWSSUB") or row.get("HEADLINE") or "").strip()
-                dt_str = (row.get("NEWS_DT") or "").strip()
-                pdf_name = (row.get("ATTACHMENTNAME") or "").strip()
-
-                if not headline or not dt_str:
+            for item in items:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                pub_date_str = (item.findtext("pubDate") or "").strip()
+                if not title or not pub_date_str:
                     continue
 
-                upper_blob = f"{nsesym} {company} {headline}".upper()
+                upper_title = title.upper()
                 if symbol:
-                    if symbol not in upper_blob:
+                    if symbol not in upper_title:
                         continue
                 elif watchlist_set:
-                    if not any(sym in upper_blob for sym in watchlist_set):
+                    if not any(sym in upper_title for sym in watchlist_set):
                         continue
 
                 try:
-                    clean_dt = dt_str.split(".")[0]
-                    ist_dt = datetime.strptime(clean_dt, "%Y-%m-%dT%H:%M:%S")
-                    utc_dt = ist_dt.replace(tzinfo=timezone.utc)
-                    age_mins = ((now_utc - utc_dt).total_seconds() / 60.0) - 330
+                    pub_dt = parsedate_to_datetime(pub_date_str)
+                    age_mins = (now_utc - pub_dt).total_seconds() / 60.0
                 except Exception:
                     continue
 
                 if -15 <= age_mins <= max_age_mins:
-                    pdf_link = f"{pdf_base}{pdf_name}" if pdf_name else ""
                     articles.append({
                         "source": "FILING",
-                        "title": f"{company}: {headline}",
-                        "link": pdf_link,
+                        "title": title,
+                        "link": link,
                         "mins_ago": max(0, int(round(age_mins))),
                     })
-    except Exception as e:
-        debug_info["bse_error"] = str(e)
+        except Exception:
+            continue
 
     return articles, debug_info
+
 
 def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
     feeds = [
