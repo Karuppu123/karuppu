@@ -9,11 +9,12 @@ import requests
 from watchlist import ALERT_WATCHLIST
 
 CACHE_FILE = "/tmp/sent_news.json"
-MAX_AGE_MINUTES = 60
+MAX_AGE_MINUTES = 120  # 2-hour lookback + duplicate cache = zero missed news between hourly runs
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Accept": "application/rss+xml, application/xml, text/xml, */*",
+    "Accept": "application/rss+xml, application/xml, text/xml, text/html, */*",
+    "Accept-Language": "en-US,en;q=0.9",
     "Referer": "https://nseindia.com",
 }
 
@@ -38,18 +39,24 @@ def _save_sent_cache(sent_set):
         pass
 
 def _fetch_nse_filings(symbol="", max_age_mins=MAX_AGE_MINUTES):
-    """Fetches official NSE Corporate Announcements matching your watchlist or a specific symbol."""
-    nse_url = "https://nsearchives." + "nseindia.com" + "/content/RSS/Online_announcements.xml"
+    """Fetches official NSE Corporate Announcements using a cookie session."""
+    nse_home = "https://www." + "nseindia.com"
+    nse_rss = "https://nsearchives." + "nseindia.com" + "/content/RSS/Online_announcements.xml"
     watchlist_set = {s.strip().upper() for s in ALERT_WATCHLIST if s.strip()}
     articles = []
     now_utc = datetime.now(timezone.utc)
 
     try:
-        res = requests.get(nse_url, headers=HEADERS, timeout=8)
-        if res.status_code != 200:
+        sess = requests.Session()
+        sess.headers.update(HEADERS)
+        # Step 1: Visit NSE homepage first to acquire session cookies
+        sess.get(nse_home, timeout=6)
+        # Step 2: Fetch the official announcements XML
+        res = sess.get(nse_rss, timeout=8)
+        if res.status_code != 200 or "<item>" not in res.text:
             return []
-        root = ET.fromstring(res.text)
 
+        root = ET.fromstring(res.text)
         for item in root.findall("./channel/item"):
             title = (item.findtext("title") or "").strip()
             pub_date_str = (item.findtext("pubDate") or "").strip()
@@ -82,13 +89,14 @@ def _fetch_nse_filings(symbol="", max_age_mins=MAX_AGE_MINUTES):
     return articles
 
 def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
-    """Fetches fresh market headlines from Economic Times Markets RSS + Google News."""
+    """Fetches fresh market headlines from Economic Times Markets, Moneycontrol & Google News."""
     feeds = []
     if symbol:
         q = urllib.parse.quote(f"{symbol} share NSE")
         feeds.append("https://news." + "google.com" + "/rss/search?q=" + q + "&hl=en-IN&gl=IN&ceid=IN:en")
     else:
         feeds.append("https://economictimes." + "indiatimes.com" + "/markets/stocks/rssfeeds/2146842.cms")
+        feeds.append("https://www." + "moneycontrol.com" + "/rss/marketreports.xml")
         q = urllib.parse.quote("NSE stock market India")
         feeds.append("https://news." + "google.com" + "/rss/search?q=" + q + "&hl=en-IN&gl=IN&ceid=IN:en")
 
@@ -163,4 +171,4 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
         message += f"\n...and {len(new_lines) - 20} more updates."
 
     return message, new_lines, debug
-  
+    
