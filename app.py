@@ -284,7 +284,7 @@ ALERT_WATCHLIST = [
     s.strip().upper()
     for s in ALERT_WATCHLIST
     if s.strip()
-    and not s.strip().upper().endswith(("-SM", "-ST", "-RR"))
+    and not s.strip().upper().endswith(("-SM", "-ST", "-BE" "-RR"))
     and s.strip().upper() not in DEAD_TICKERS
 ]
 
