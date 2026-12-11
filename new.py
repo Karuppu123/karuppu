@@ -38,6 +38,8 @@ def fetch_fresh_stock_news(query="NSE stock market India", limit=5, max_age_mins
     """Fetches ONLY fresh headlines published within the last `max_age_mins` minutes."""
     # 'when:1h' tells Google News RSS to return only updates from the past 1 hour
     fresh_query = f"{query} when:1h"
+    host = "https://news." + "google.com"
+    path = "/rss/search?q="
     rss_url = f"https://google.com{quote(fresh_query)}&hl=en-IN&gl=IN&ceid=IN:en"
     articles = []
     now_utc = datetime.now(timezone.utc)
