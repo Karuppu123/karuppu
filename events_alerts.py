@@ -3,6 +3,13 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import requests
 from watchlist import ALERT_WATCHLIST
+from logger_config import get_logger
+
+logger = get_logger(__name__)
+
+def your_function():
+    logger.info("Running inside separate file")
+    
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
