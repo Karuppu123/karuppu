@@ -63,14 +63,6 @@
     <button class="purple" onclick="exportExcel()">Export Excel</button>
     <button id="newsToggleBtn" onclick="toggleNewsPanel()">📰 Open News</button>
   </div>
-  <!-- Stock Events & News Lookup Panel -->
-  <div id="stockNewsBox" style="display:none; margin-bottom:14px; padding:14px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <strong id="stockNewsTitle" style="font-size:14px; color:#0f172a;">📊 Events & News</strong>
-      <button onclick="closeStockNews()" style="padding:4px 10px; font-size:12px; color:#dc2626;">✕ Close</button>
-    </div>
-    <div id="stockNewsBody" style="font-size:13px; line-height:1.6; color:#334155;">Select a stock to view events...</div>
-  </div>
 
   <!-- Collapsible News & NSE Announcements Panel -->
   <div id="newsPanel" style="display:none; margin-bottom:12px; padding:12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px;">
@@ -258,12 +250,12 @@ function setRange(min, max, btnId) {
     document.getElementById("matchInfo").textContent = `Showing ${rows.length} matching stocks`;
 
     const tbody = document.getElementById("stockBody");
-        tbody.innerHTML = rows.map(r => {
+    tbody.innerHTML = rows.map(r => {
       const cls = r.change >= 0 ? "pos" : "neg";
       const sign = r.change >= 0 ? "+" : "";
       return `
         <tr>
-          <td class="sym" style="cursor:pointer; color:#2563eb; text-decoration:underline;" onclick="openStockEvents('${r.symbol}')" title="Click for Events & News">${r.symbol}</td>
+          <td class="sym">${r.symbol}</td>
           <td class="price">${r.price.toFixed(2)}</td>
           <td class="${cls}">${sign}${r.change.toFixed(2)} (${sign}${r.pct.toFixed(2)}%)</td>
           <td>-${r.from_high.toFixed(2)}<span class="sub-val">H: ${r.day_high.toFixed(2)}</span></td>
@@ -271,7 +263,7 @@ function setRange(min, max, btnId) {
         </tr>
       `;
     }).join("");
-      
+  }
 
   async function exportExcel() {
   if (!displayedStocks || displayedStocks.length === 0) {
@@ -353,40 +345,7 @@ function resetRemoved() {
       box.innerHTML = "Failed to load news: " + e.message;
     }
   }
-  async function openStockEvents(sym) {
-    const box = document.getElementById("stockNewsBox");
-    const title = document.getElementById("stockNewsTitle");
-    const body = document.getElementById("stockNewsBody");
-
-    box.style.display = "block";
-    title.textContent = `📊 ${sym} — Corporate Events, Filings & News`;
-    body.innerHTML = `Fetching latest events and news for <strong>${sym}</strong>...`;
-    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-
-    try {
-      // Fetches last 7 days (10080 mins) silently without triggering WhatsApp
-      const res = await fetch(`/api/check-news?symbol=${encodeURIComponent(sym)}&mins=10080&silent=1`);
-      const data = await res.json();
-
-      if (data.updates && data.updates.length > 0) {
-        body.innerHTML = data.updates.map(line => {
-          // Turn inline URL into a clickable link
-          const linked = line.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" style="color:#2563eb; word-break:break-all;">Open Link ↗</a>');
-          return `<div style="padding:6px 0; border-bottom:1px solid #e2e8f0;">${linked}</div>`;
-        }).join("");
-      } else {
-        body.innerHTML = `No recent corporate events or news found for <strong>${sym}</strong> in the last 7 days.`;
-      }
-    } catch (err) {
-      body.innerHTML = `Error loading updates: ${err.message}`;
-    }
-  }
-
-  function closeStockNews() {
-    document.getElementById("stockNewsBox").style.display = "none";
-  }
-      
-      
+    
 init();
 </script>
     <script>
