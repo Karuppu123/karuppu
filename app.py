@@ -1,336 +1,358 @@
-import base64
-import csv
-import io
-import os
-import time
-import requests
-import struct
-import zlib
-from flask import Response
-import tempfile
-import openpyxl
-import yfinance as yf
-import json
-import urllib.parse
-import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
-from watchlist import FALLBACK_SYMBOLS 
-from watchlist import ALERT_WATCHLIST
-from new import get_all_new_updates_messages
-from nse_alerts import build_news_and_filings_alert
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
 
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NSE Auto Live Price Screener</title>
+    
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --green: #16a34a;
+      --red: #dc2626;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; }
+    .container { max-width: 960px; margin: 0 auto; background: var(--card); border-radius: 14px; padding: 16px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sub { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+    .sub span { color: var(--green); font-weight: 600; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    input[type="text"], input[type="number"] {
+      padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; outline: none;
+    }
+    input[type="text"] { flex: 1; min-width: 150px; }
+    input[type="number"] { width: 95px; }
+    button {
+      padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff;
+      font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    button.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    button.purple { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+    .range-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; padding: 10px; background: #f1f5f9; border-radius: 10px; }
+    .range-label { font-size: 12px; font-weight: 700; color: #334155; margin-right: 4px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; padding: 10px 8px; border-bottom: 2px solid var(--border); color: var(--muted); font-size: 11px; text-transform: uppercase; cursor: pointer; }
+    td { padding: 10px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    .sym { font-weight: 700; color: #0f172a; }
+    .price { font-weight: 700; font-size: 14px; }
+    .pos { color: var(--green); font-weight: 600; }
+    .neg { color: var(--red); font-weight: 600; }
+    .sub-val { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+    .footer-bar { margin-top: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>NSE All Stocks Live Screener</h1>
+  <div class="sub" id="statusText">Fetching NSE stock list automatically...</div>
+  <div class="controls">
+    <input type="text" id="searchInput" placeholder="Search symbol (e.g. TATA, BANK)..." oninput="renderTable()" />
+    <button class="primary" onclick="refreshLoaded()">Refresh</button>
+    <button class="purple" onclick="exportExcel()">Export Excel</button>
+    <button id="newsToggleBtn" onclick="toggleNewsPanel()">📰 Open News</button>
+  </div>
 
-
-
-from flask import Flask, render_template, jsonify, request, send_file, Response
-
-os.makedirs("/tmp/py-yfinance", exist_ok=True)
-yf.set_tz_cache_location("/tmp/py-yfinance")
-
-app = Flask(__name__)
-
-SESSION = requests.Session()
-SESSION.headers.update({
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Accept": "text/csv,application/json,text/plain,*/*",
-    "Referer": "https://nseindia.com",
-})
-
-ALL_SYMBOLS = []
-SYM_TIME = 0
-PRICE_CACHE = {}
-
-
-
-
-EXCLUDED_SERIES = {"ST", "BE", "SM", "RR", "BZ", "IT", "GC"}
-EXCLUDED_SUFFIXES = ("-ST", "-BE", "-SM", "-RR", "-BZ")
-
-def get_all_nse_symbols():
-    global ALL_SYMBOLS, SYM_TIME
-    if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
-        return ALL_SYMBOLS
-
-    # Only fetch Mainboard Equities CSV (do NOT fetch SME_EQUITY_L.csv)
-        url = "https://nsearchives." + "nseindia.com" + "/content/equities/EQUITY_L.csv"
-    try:
-        r = SESSION.get(url, timeout=8)
-        if r.status_code == 200 and "SYMBOL" in r.text[:200]:
-            reader = csv.DictReader(io.StringIO(r.text))
-            syms = []
-            for row in reader:
-                sym = (row.get("SYMBOL") or "").strip().upper()
-                ser = (row.get(" SERIES") or row.get("SERIES") or "").strip().upper()
-
-                # Keep ONLY regular EQ stocks; block ST, BE, SM, RR
-                if (
-                    sym
-                    and ser == "EQ"
-                    and ser not in EXCLUDED_SERIES
-                    and not sym.endswith(EXCLUDED_SUFFIXES)
-                ):
-                    syms.append(sym)
-
-            if len(syms) > 100:
-                ALL_SYMBOLS = sorted(list(set(syms)))
-                SYM_TIME = time.time()
-                return ALL_SYMBOLS
-    except Exception:
-        pass
-
-    # Filter fallback list too just in case
-    clean_fallback = [
-        s.strip().upper()
-        for s in FALLBACK_SYMBOLS
-        if not s.strip().upper().endswith(EXCLUDED_SUFFIXES)
-    ]
-    return ALL_SYMBOLS or sorted(list(set(clean_fallback)))
+  <!-- Collapsible News & NSE Announcements Panel -->
+  <div id="newsPanel" style="display:none; margin-bottom:12px; padding:12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong style="font-size:13px; color:#0f172a;">⚡ Live NSE Filings & Market News</strong>
+      <div>
+        <button onclick="loadNewsPanel(true)" style="padding:4px 8px; font-size:12px;">↻ Reload</button>
+        <button onclick="toggleNewsPanel()" style="padding:4px 8px; font-size:12px; color:#dc2626;">✕ Close</button>
+      </div>
+    </div>
+    <div id="newsContent" style="font-size:13px; line-height:1.6; color:#334155;">Click "Open News" to load updates...</div>
+  </div>
     
 
-@app.route("/")
-def index():
-    return render_template("index.html")
+  <!-- Price Range Filter Bar -->
+  <div class="range-bar">
+    <span class="range-label">Price Range (₹):</span>
+    <button id="rng-all" class="active" onclick="setRange(null, null, 'rng-all')">All Prices</button>
+    <button id="rng-100-200" onclick="setRange(100, 200, 'rng-100-200')">₹100 – ₹200</button>
+    <button id="rng-200-300" onclick="setRange(200, 300, 'rng-200-300')">₹200 – ₹300</button>
+    <button id="rng-300-400" onclick="setRange(300, 400, 'rng-300-400')">₹300 – ₹400</button>
+    <button id="rng-400-500" onclick="setRange(400, 500, 'rng-400-500')">₹400 – ₹500</button>
+    <input type="number" id="minPrice" placeholder="Min ₹" oninput="applyCustomRange()" />
+    <input type="number" id="maxPrice" placeholder="Max ₹" oninput="applyCustomRange()" />
+  </div>
 
+  <!-- Direction Filter Bar -->
+  <div class="controls">
+    <button id="dir-all" class="active" onclick="setDir('all')">All (<span id="cnt-all">0</span>)</button>
+    <button id="dir-high" onclick="setDir('high')">High (+%)</button>
+    <button id="dir-low" onclick="setDir('low')">Low (-%)</button>
+  </div>
 
-@app.route("/api/symbols")
-def api_symbols():
-    return jsonify(get_all_nse_symbols())
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th onclick="sortBy('symbol')">Symbol ⇅</th>
+          <th onclick="sortBy('price')">Live Price ⇅</th>
+          <th onclick="sortBy('pct')">Value Diff ⇅</th>
+          <th onclick="sortBy('from_high')">High - Curr ⇅</th>
+          <th onclick="sortBy('from_low')">Curr - Low ⇅</th>
+        </tr>
+      </thead>
+      <tbody id="stockBody"></tbody>
+    </table>
+  </div>
+  <div class="footer-bar">
+    <span id="matchInfo" class="sub" style="margin:0;">Showing 0 matching stocks</span>
+  </div>
+</div>
 
+<script>
+  let allSymbols = [];
+  let loadedCount = 0;
+  let stockData = {};
+  let minRange = null;
+  let maxRange = null;
+  let dirFilter = "all";
+  let sortCol = "pct";
+  let sortAsc = false;
+  let isFetching = false;
 
-@app.route("/api/prices", methods=["POST"])
-def api_prices():
-    symbols = [
-        s.strip().upper().replace(".NS", "")
-        for s in (request.json or {}).get("symbols", [])
-        if s.strip()
-    ]
-    if not symbols:
-        return jsonify([])
+  async function init() {
+    const res = await fetch("/api/symbols");
+    allSymbols = await res.json();
+    updateStatus();
+    await loadAllStocks();
+    setInterval(loadAllStocks, 30000);
+  }
 
-    now = time.time()
-    results_map = {}
-    to_fetch = []
+  function updateStatus() {
+    const valid = Object.values(stockData).filter(r => r.price !== "N/A").length;
+    document.getElementById("statusText").innerHTML =
+      `Loaded <span>${valid}</span> of ${allSymbols.length} NSE stocks • Auto-refresh every 30s`;
+  }
 
-    for sym in symbols:
-        if sym in PRICE_CACHE and now - PRICE_CACHE[sym]["t"] < 20:
-            results_map[sym] = PRICE_CACHE[sym]["d"]
-        else:
-            to_fetch.append(sym)
+    async function init() {
+    const res = await fetch("/api/symbols");
+    allSymbols = await res.json();
+    updateStatus();
+    await loadAllStocks();
+    setInterval(loadAllStocks, 30000);
+  }
+  async function loadAllStocks() {
+    if (isFetching || allSymbols.length === 0) return;
+    isFetching = true;
+    await fetchInBatches(allSymbols, 40);
+    isFetching = false;
+  }
+  
 
-    if to_fetch:
-        tickers = [f"{s}.NS" for s in to_fetch]
-        try:
-            # 5m intraday candles over 5d ensures latest session price & exact previous close
-            df = yf.download(
-                tickers,
-                period="5d",
-                interval="5m",
-                group_by="ticker",
-                threads=True,
-                progress=False,
-            )
-            for sym in to_fetch:
-                ticker = f"{sym}.NS"
-                try:
-                    sub = df[ticker] if len(to_fetch) > 1 else df
-                    sub = sub.dropna(subset=["Close"])
-                    if sub.empty:
-                        raise ValueError("Empty data")
+  async function refreshLoaded() {
+    if (isFetching || loadedCount === 0) return;
+    isFetching = true;
+    const activeSyms = allSymbols.slice(0, loadedCount);
+    await fetchInBatches(activeSyms, 40);
+    isFetching = false;
+  }
 
-                    if sub.index.tz is None:
-                        sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
-                    else:
-                        sub.index = sub.index.tz_convert("Asia/Kolkata")
+  async function fetchInBatches(symbols, batchSize) {
+    for (let i = 0; i < symbols.length; i += batchSize) {
+      const batch = symbols.slice(i, i + batchSize);
+      try {
+        const res = await fetch("/api/prices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ symbols: batch })
+        });
+        const rows = await res.json();
+        rows.forEach(r => { stockData[r.symbol] = r; });
+        updateStatus();
+        renderTable();
+      } catch (e) {
+        console.error("Batch fetch failed:", e);
+      }
+    }
+  }
 
-                    dates = sorted(list(set(sub.index.date)))
-                    latest_day = sub[sub.index.date == dates[-1]]
+  const RANGE_BTNS = ["rng-all", "rng-100-200", "rng-200-300", "rng-300-400", "rng-400-500"];
 
-                    price = float(latest_day["Close"].iloc[-1])
-                    day_high = float(latest_day["High"].max())
-                    day_low = float(latest_day["Low"].min())
+function setRange(min, max, btnId) {
+  minRange = min;
+  maxRange = max;
+  document.getElementById("minPrice").value = min !== null ? min : "";
+  document.getElementById("maxPrice").value = max !== null ? max : "";
+  RANGE_BTNS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", id === btnId);
+  });
+  renderTable();
+}
 
-                    if len(dates) >= 2:
-                        prev_day = sub[sub.index.date == dates[-2]]
-                        prev = float(prev_day["Close"].iloc[-1])
-                    else:
-                        prev = price
+  function applyCustomRange() {
+  const minVal = parseFloat(document.getElementById("minPrice").value);
+  const maxVal = parseFloat(document.getElementById("maxPrice").value);
+  minRange = isNaN(minVal) ? null : minVal;
+  maxRange = isNaN(maxVal) ? null : maxVal;
+  RANGE_BTNS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove("active");
+  });
+  renderTable();
+  }
 
-                    chg = round(price - prev, 2)
-                    pct = round((chg / prev) * 100, 2) if prev else 0.0
+  function setDir(dir) {
+    dirFilter = dir;
+    ["all", "high", "low"].forEach(d => {
+      document.getElementById("dir-" + d).classList.toggle("active", d === dir);
+    });
+    renderTable();
+  }
 
-                    row = {
-                        "symbol": sym,
-                        "price": round(price, 2),
-                        "change": chg,
-                        "pct": pct,
-                        "day_high": round(day_high, 2),
-                        "day_low": round(day_low, 2),
-                        "from_high": round(day_high - price, 2),
-                        "from_low": round(price - day_low, 2),
-                    }
-                    PRICE_CACHE[sym] = {"t": now, "d": row}
-                    results_map[sym] = row
-                    continue
-                except Exception:
-                    pass
-                results_map[sym] = {
-                    "symbol": sym,
-                    "price": "N/A",
-                    "change": 0,
-                    "pct": 0,
-                    "day_high": 0,
-                    "day_low": 0,
-                    "from_high": 0,
-                    "from_low": 0,
-                }
-        except Exception:
-            for sym in to_fetch:
-                results_map[sym] = {
-                    "symbol": sym,
-                    "price": "N/A",
-                    "change": 0,
-                    "pct": 0,
-                    "day_high": 0,
-                    "day_low": 0,
-                    "from_high": 0,
-                    "from_low": 0,
-                }
+  function sortBy(col) {
+    if (sortCol === col) {
+      sortAsc = !sortAsc;
+    } else {
+      sortCol = col;
+      sortAsc = col === "symbol";
+    }
+    renderTable();
+  }
 
-    return jsonify([results_map[s] for s in symbols])
+  function getFilteredRows() {
+    const q = document.getElementById("searchInput").value.trim().toUpperCase();
+    return Object.values(stockData).filter(r => {
+      if (r.price === "N/A") return false;
+      if (q && !r.symbol.includes(q)) return false;
+      if (minRange !== null && r.price < minRange) return false;
+      if (maxRange !== null && r.price > maxRange) return false;
+      if (dirFilter === "high" && r.pct <= 0) return false;
+      if (dirFilter === "low" && r.pct >= 0) return false;
+      return true;
+    }).sort((a, b) => {
+      const valA = a[sortCol];
+      const valB = b[sortCol];
+      if (typeof valA === "string") return sortAsc ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      return sortAsc ? valA - valB : valB - valA;
+    });
+  }
 
+  function renderTable() {
+    const rows = getFilteredRows();
+    document.getElementById("cnt-all").textContent = rows.length;
+    document.getElementById("matchInfo").textContent = `Showing ${rows.length} matching stocks`;
 
-@app.route("/api/export", methods=["POST"])
-def api_export():
-    payload = request.get_json(silent=True) or {}
-    rows = payload.get("stocks", [])
+    const tbody = document.getElementById("stockBody");
+    tbody.innerHTML = rows.map(r => {
+      const cls = r.change >= 0 ? "pos" : "neg";
+      const sign = r.change >= 0 ? "+" : "";
+      return `
+        <tr>
+          <td class="sym">${r.symbol}</td>
+          <td class="price">${r.price.toFixed(2)}</td>
+          <td class="${cls}">${sign}${r.change.toFixed(2)} (${sign}${r.pct.toFixed(2)}%)</td>
+          <td>-${r.from_high.toFixed(2)}<span class="sub-val">H: ${r.day_high.toFixed(2)}</span></td>
+          <td class="pos">+${r.from_low.toFixed(2)}<span class="sub-val">L: ${r.day_low.toFixed(2)}</span></td>
+        </tr>
+      `;
+    }).join("");
+  }
 
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "NSE Screener"
-    ws.append(["Symbol", "Live Price (INR)", "Value Diff", "Change (%)", "Day High", "Day Low"])
+  async function exportExcel() {
+  if (!displayedStocks || displayedStocks.length === 0) {
+    alert("No stocks to export.");
+    return;
+  }
 
-    for item in rows:
-        ws.append([
+  try {
+    const res = await fetch("/api/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stocks: displayedStocks })
+    });
 
+    if (!res.ok) throw new Error("Export failed");
 
-@app.route("/api/check-alerts", methods=["GET"])
-def api_check_alerts():
-    try:
-        today_str = time.strftime("%Y-%m-%d")
-        all_syms = ALERT_WATCHLIST
-        all_syms = [
-            s.strip().upper()
-            for s in ALERT_WATCHLIST
-            if not s.strip().upper().endswith(("-ST", "-BE", "-SM", "-RR", "-BZ"))
-        ]
-
-        # Advances to the next 100-stock batch every minute (11 batches = 11 mins full cycle)
-        total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
-        current_batch = int(time.time() // 60) % total_batches
-        start = current_batch * BATCH_SIZE
-        symbols = all_syms[start : start + BATCH_SIZE]
-
-        tickers = [f"{s}.NS" for s in symbols]
-        triggered = []
-        alert_lines = []
-        # ... keep your existing yf.download and 5%–7% check loop below ...
-        
-
-        df = yf.download(
-            tickers,
-            period="5d",
-            interval="5m",
-            group_by="ticker",
-            threads=True,
-            progress=False,
-        )
-
-        for sym in symbols:
-            alert_key = f"{sym}_{today_str}"
-            if alert_key in ALERTED_TODAY:
-                continue
-
-            ticker = f"{sym}.NS"
-            try:
-                sub = df[ticker] if len(symbols) > 1 else df
-                sub = sub.dropna(subset=["Close"])
-                if sub.empty:
-                    continue
-
-                if sub.index.tz is None:
-                    sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
-                else:
-                    sub.index = sub.index.tz_convert("Asia/Kolkata")
-
-                dates = sorted(list(set(sub.index.date)))
-                if len(dates) < 2:
-                    continue
-
-                latest_day = sub[sub.index.date == dates[-1]]
-                prev_day = sub[sub.index.date == dates[-2]]
-
-                price = float(latest_day["Close"].iloc[-1])
-                prev = float(prev_day["Close"].iloc[-1])
-                pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
-
-                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
-                    ALERTED_TODAY[alert_key] = True
-                    triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
-                    alert_lines.append(f"• {sym}: +{pct}% (₹{round(price, 2)})")
-            except Exception:
-                continue
-
-        if alert_lines:
-            msg = "🚨 NSE 5%–7% Gain Alerts:\n" + "\n".join(alert_lines)
-            send_whatsapp_alert(msg)
-
-        return jsonify({
-            "status": "ok",
-            "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
-            "checked": len(symbols),
-            "alerts_sent": triggered,
-        })
-    except Exception as err:
-        return jsonify({"status": "error", "details": str(err)}), 200
-        
-@app.route("/api/check-news", methods=["GET"])
-def api_check_news():
-    try:
-        symbol = request.args.get("symbol", "").strip().upper()
-        mins = int(request.args.get("mins", 60))
-        silent = request.args.get("silent", "0") == "1"
-
-            messages, updates, debug = build_news_and_filings_alert(
-            symbol=symbol,
-            max_age_mins=mins,
-            save_cache=not silent,
-                )
-        
-        if not silent:
-            for msg in messages:
-                send_whatsapp_alert(msg)
-
-        return jsonify({
-            "status": "ok",
-            "symbol": symbol or "NSE_MARKET",
-            "window_mins": mins,
-            "silent": silent,
-            "new_updates_sent": 0 if silent else len(updates),
-            "updates": updates,
-            "debug": debug,
-        })
-    except Exception as err:
-        return jsonify({"status": "error", "details": str(err)}), 200
-        
-
-
-        
-    
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "NSE_Live_Screener.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  } catch (err) {
+    alert("Export error: " + err.message);
+  }
+  }
     
 
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+function removeStock(sym) {
+    customSyms = customSyms.filter(s => s !== sym);
+    localStorage.setItem('nse_custom_syms', JSON.stringify(customSyms));
+    if (!hiddenSyms.includes(sym)) {
+        hiddenSyms.push(sym);
+        localStorage.setItem('nse_hidden_syms', JSON.stringify(hiddenSyms));
+    }
+    loadedRows = loadedRows.filter(r => r.symbol !== sym);
+    rebuildList();
+    renderTable();
+    updateLiveStatus(true);
+}
 
+function resetRemoved() {
+    hiddenSyms = [];
+    localStorage.removeItem('nse_hidden_syms');
+    rebuildList();
+    loadBatch(true);
+}
+  let newsOpen = false;
 
-            
+  function toggleNewsPanel() {
+    newsOpen = !newsOpen;
+    const panel = document.getElementById("newsPanel");
+    const btn = document.getElementById("newsToggleBtn");
+    panel.style.display = newsOpen ? "block" : "none";
+    btn.textContent = newsOpen ? "✕ Close News" : "📰 Open News";
+    btn.classList.toggle("active", newsOpen);
+    if (newsOpen) {
+      loadNewsPanel();
+    }
+  }
+
+  async function loadNewsPanel() {
+    const box = document.getElementById("newsContent");
+    const sym = document.getElementById("searchInput").value.trim().toUpperCase();
+    box.innerHTML = "Loading latest NSE filings & news...";
+    try {
+      const url = sym ? `/api/check-news?symbol=${encodeURIComponent(sym)}&mins=360` : `/api/check-news?mins=360`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.updates && data.updates.length > 0) {
+        box.innerHTML = data.updates.map(line => `<div>${line}</div>`).join("");
+      } else {
+        box.innerHTML = "No new headlines or NSE announcements in the last 6 hours.";
+      }
+    } catch (e) {
+      box.innerHTML = "Failed to load news: " + e.message;
+    }
+  }
+    
+init();
+</script>
+    <script>
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+    </script>
+    
+</body>
+</html>
