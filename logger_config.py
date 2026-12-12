@@ -2,8 +2,7 @@ import logging
 import sys
 from collections import deque
 
-# Stores the last 100 log lines in memory
-LOG_BUFFER = deque(maxlen=1000)
+LOG_BUFFER = deque(maxlen=100)
 
 class WebLogHandler(logging.Handler):
     def emit(self, record):
@@ -13,11 +12,9 @@ class WebLogHandler(logging.Handler):
 def get_logger(name):
     formatter = logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
     
-    # Console handler (for Vercel dashboard)
     stream_handler = logging.StreamHandler(sys.stdout)
     stream_handler.setFormatter(formatter)
     
-    # Web handler (for your /logs webpage)
     web_handler = WebLogHandler()
     web_handler.setFormatter(formatter)
 
@@ -26,5 +23,10 @@ def get_logger(name):
         handlers=[stream_handler, web_handler],
         force=True
     )
+
+    # Stop yfinance from flooding /api/logs with internal ticker errors
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
+
     return logging.getLogger(name)
     
