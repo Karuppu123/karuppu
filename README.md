@@ -72,4 +72,72 @@ karuppu/
 ## ☁️ Deployment (Render)
 - **Build Command:** `pip install -r requirements.txt`
 - **Start Command:** `gunicorn --timeout 120 --workers 1 app:app`
-- 
+
+
+
+
+# NSE Live Screener & Alert App (`karuppu`)
+
+A Python Flask progressive web application (PWA) deployed on Vercel that tracks live NSE stock prices, corporate filings, and breaking market news, with WhatsApp alerts, Excel export, and a built-in `/api/logs` endpoint.
+
+**Live App:** [https://vercel.app](https://vercel.app)
+
+---
+
+## Tech Stack Summary
+
+| Layer | Technology / Library | Purpose in Your Project |
+| :--- | :--- | :--- |
+| **Frontend UI** | HTML, CSS, JavaScript (`index.html`) | Displays live NSE stock table, filters, search, and auto-refresh countdown. |
+| **PWA Support** | `manifest.json` + Python `zlib`/`struct` | Generates dark-slate & sky-blue app icons on the fly so you can install the app on mobile. |
+| **Backend API** | Python + Flask (`app.py`) | Routes requests, caches prices for 20s (`PRICE_CACHE`), and handles exports/alerts. |
+| **Stock Data** | `yfinance` + `requests` + `csv` | Fetches live NSE equity prices, day high/low, and percentage gainers/losers. |
+| **News & Filings** | NSE RSS + Google News RSS + `xml.etree.ElementTree` | Pulls real-time stock-specific headlines and exchange filings 24/7 without paid news API keys. |
+| **Excel Export** | `openpyxl` | Generates and downloads `NSE_Live_Screener.xlsx` directly from your filtered table. |
+| **WhatsApp Alerts** | TextMeBot REST API | Sends instant WhatsApp messages for price spikes and 24/7 breaking stock news. |
+| **Logging** | Python `logging` (`logger_config.py`) | Streams clean application logs to Vercel stdout and exposes the last 100 entries via `/api/logs`. |
+| **Hosting** | GitHub + Vercel | Auto-deploys `app.py` to `karuppu-topaz.vercel.app` whenever you push code to `main`. |
+
+
+---
+
+## Project Structure
+
+- `app.py` — Main Flask application serving `index.html`, screener APIs, Excel exports, and `/api/logs`.
+- `logger_config.py` — Centralized logging setup that silences noisy `yfinance` output and stores the last 100 app logs in memory (`LOG_BUFFER`).
+- `nse_updates.py` — Fetches latest NSE corporate announcements and Google News RSS updates.
+- `templates/index.html` — Frontend UI for live NSE tracking, filters, and search.
+
+---
+
+## Viewing Logs
+
+1. **API Endpoint (Live JSON):**
+   Open [https://vercel.app](https://vercel.app) in your browser to view the last 100 clean application logs (`[app]`, `[nse_updates]`, etc.).
+
+2. **Vercel Dashboard:**
+   Open your project on [Vercel](https://vercel.com) → **Logs** (or **Deployments** → **Runtime Logs**) to inspect live runtime logs.
+
+## Adding Logging to Any `.py` File
+
+```python
+from logger_config import get_logger
+
+logger = get_logger(__name__)
+
+logger.info("Info message")
+logger.warning("Warning message")
+logger.error("Error message", exc_info=True)
+```
+
+---
+
+## Deploying Updates
+
+```bash
+git add README.md
+git commit -m "Add README.md with tech stack summary and logging docs"
+git push origin main
+```
+
+
