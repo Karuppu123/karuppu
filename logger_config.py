@@ -1,16 +1,22 @@
 import logging
 import sys
 from collections import deque
+from datetime import datetime, timezone, timedelta
 
-LOG_BUFFER = deque(maxlen=100)
+LOG_BUFFER = deque(maxlen=1000)
+IST = timezone(timedelta(hours=5, minutes=30))
+
+class ISTFormatter(logging.Formatter):
+    def formatTime(self, record, datefmt=None):
+        dt = datetime.fromtimestamp(record.created, tz=IST)
+        return dt.strftime("%Y-%m-%d %H:%M:%S IST")
 
 class WebLogHandler(logging.Handler):
     def emit(self, record):
-        log_entry = self.format(record)
-        LOG_BUFFER.append(log_entry)
+        LOG_BUFFER.append(self.format(record))
 
 def get_logger(name):
-    formatter = logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
+    formatter = ISTFormatter("%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
     
     stream_handler = logging.StreamHandler(sys.stdout)
     stream_handler.setFormatter(formatter)
@@ -24,7 +30,6 @@ def get_logger(name):
         force=True
     )
 
-    # Stop yfinance from flooding /api/logs with internal ticker errors
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
 
