@@ -410,30 +410,37 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
         
-
-
 @app.route("/api/check-news", methods=["GET"])
 def api_check_news():
     try:
         symbol = request.args.get("symbol", "").strip().upper()
         mins = int(request.args.get("mins", 60))
-        messages, updates, debug = build_news_and_filings_alert(symbol=symbol, max_age_mins=mins)
+        silent = request.args.get("silent", "0") == "1"
 
-        for msg in messages:
-            send_whatsapp_alert(msg)
+            messages, updates, debug = build_news_and_filings_alert(
+            symbol=symbol,
+            max_age_mins=mins,
+            save_cache=not silent,
+                )
+        
+        if not silent:
+            for msg in messages:
+                send_whatsapp_alert(msg)
 
         return jsonify({
             "status": "ok",
             "symbol": symbol or "NSE_MARKET",
             "window_mins": mins,
-            "messages_sent": len(messages),
-            "new_updates_sent": len(updates),
+            "silent": silent,
+            "new_updates_sent": 0 if silent else len(updates),
             "updates": updates,
             "debug": debug,
         })
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
         
+
+
         
     
     
