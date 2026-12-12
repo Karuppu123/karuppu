@@ -90,7 +90,6 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
 def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     clean_sym = symbol.strip().upper()
 
-    # Calls events_alerts.py for corporate results, dividends, bonus & filings
     event_items, raw_filings = fetch_corporate_events_and_filings(symbol=clean_sym, max_age_mins=max_age_mins)
     news_items = _fetch_market_news(symbol=clean_sym, max_age_mins=max_age_mins)
 
@@ -124,15 +123,22 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     }
 
     if not new_lines:
-        return None, [], debug
+        return [], [], debug
 
     _save_sent_cache(sent_today)
 
+    # Split into up to 2 messages of 12 items each (24 updates max) to fit Vercel's 10s limit
     header = f"⚡ *All New {clean_sym or 'NSE/BSE'} Events, Filings & News (Last {max_age_mins}m):*\n"
-    message = header + "\n".join(new_lines[:15])
-    if len(new_lines) > 15:
-        message += f"\n...and {len(new_lines) - 15} more updates."
+    capped_lines = new_lines[:24]
+    messages = []
 
-    return message, new_lines, debug
-    
+    for i in range(0, len(capped_lines), 12):
+        chunk = "\n".join(capped_lines[i : i + 12])
+        if i == 0:
+            chunk = header + chunk
+        if i + 12 >= len(capped_lines) and len(new_lines) > 24:
+            chunk += f"\n...and {len(new_lines) - 24} more updates."
+        messages.append(chunk)
+
+    return messages, new_lines, debug
     
