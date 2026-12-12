@@ -90,8 +90,6 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
 def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     clean_sym = symbol.strip().upper()
-def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES, save_cache=True):
-    clean_sym = symbol.strip().upper()
 
     event_items, raw_filings = fetch_corporate_events_and_filings(symbol=clean_sym, max_age_mins=max_age_mins)
     news_items = _fetch_market_news(symbol=clean_sym, max_age_mins=max_age_mins)
@@ -99,15 +97,13 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES, save_c
     combined = event_items + news_items
     combined.sort(key=lambda x: x["mins_ago"])
 
-    # Only check/update the WhatsApp duplicate cache when save_cache=True
-    sent_today = _load_sent_cache() if save_cache else set()
+    sent_today = _load_sent_cache()
     new_lines = []
     seen_now = set()
 
     for art in combined:
         if art["title"] not in sent_today and art["title"] not in seen_now:
-            if save_cache:
-                sent_today.add(art["title"])
+            sent_today.add(art["title"])
             seen_now.add(art["title"])
 
             if art["source"] == "EVENT":
@@ -130,9 +126,9 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES, save_c
     if not new_lines:
         return [], [], debug
 
-    if save_cache:
-        _save_sent_cache(sent_today)
+    _save_sent_cache(sent_today)
 
+    # Send ALL updates in 1 single WhatsApp message (no item limit)
     header = f"⚡ *All {len(new_lines)} New {clean_sym or 'NSE/BSE'} Events, Filings & News (Last {max_age_mins}m):*\n"
     full_message = header + "\n".join(new_lines)
 
