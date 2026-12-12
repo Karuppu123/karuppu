@@ -1,3 +1,9 @@
+from logger_config import get_logger
+
+logger = get_logger(__name__)
+
+def your_function():
+    logger.info("Running inside separate file")
 
 
 FALLBACK_SYMBOLS = [
