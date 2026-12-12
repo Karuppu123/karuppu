@@ -1,12 +1,9 @@
-import json
-import os
-import time
-import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import requests
-from watchlist import ALERT_WATCHLIST
+from events_alerts import fetch_corporate_events_and_filings
+
 
 CACHE_FILE = "/tmp/sent_news.json"
 MAX_AGE_MINUTES = 120
@@ -38,55 +35,7 @@ def _save_sent_cache(sent_set):
         pass
 
 def _fetch_exchange_announcements(symbol="", max_age_mins=MAX_AGE_MINUTES):
-    """Fetches official corporate announcements via open Indian financial RSS feeds (no 403 blocks)."""
-    filing_feeds = [
-        "https://www." + "moneycontrol.com" + "/rss/announcements.xml",
-        "https://economictimes." + "indiatimes.com" + "/markets/stocks/announcements/rssfeeds/2146843.cms",
-    ]
-    watchlist_set = {s.strip().upper() for s in ALERT_WATCHLIST if s.strip()}
-    articles = []
-    now_utc = datetime.now(timezone.utc)
-    debug_info = {"filing_raw_count": 0}
 
-    for feed_url in filing_feeds:
-        try:
-            res = requests.get(feed_url, headers=HEADERS, timeout=8)
-            if res.status_code != 200:
-                continue
-            root = ET.fromstring(res.text)
-            items = root.findall("./channel/item")
-            debug_info["filing_raw_count"] += len(items)
-
-            for item in items:
-                title = (item.findtext("title") or "").strip()
-                link = (item.findtext("link") or "").strip()
-                pub_date_str = (item.findtext("pubDate") or "").strip()
-                if not title or not pub_date_str:
-                    continue
-
-                upper_title = title.upper()
-                if symbol:
-                    if symbol not in upper_title:
-                        continue
-                elif watchlist_set:
-                    if not any(sym in upper_title for sym in watchlist_set):
-                        continue
-
-                try:
-                    pub_dt = parsedate_to_datetime(pub_date_str)
-                    age_mins = (now_utc - pub_dt).total_seconds() / 60.0
-                except Exception:
-                    continue
-
-                if -15 <= age_mins <= max_age_mins:
-                    articles.append({
-                        "source": "FILING",
-                        "title": title,
-                        "link": link,
-                        "mins_ago": max(0, int(round(age_mins))),
-                    })
-        except Exception:
-            continue
 
     return articles, debug_info
 
@@ -138,10 +87,11 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
 def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     clean_sym = symbol.strip().upper()
 
-    filing_items, filing_debug = _fetch_exchange_announcements(symbol=clean_sym, max_age_mins=max_age_mins)
+    # Calls events_alerts.py for corporate results, dividends, bonus & filings
+    event_items, raw_filings = fetch_corporate_events_and_filings(symbol=clean_sym, max_age_mins=max_age_mins)
     news_items = _fetch_market_news(symbol=clean_sym, max_age_mins=max_age_mins)
 
-    combined = filing_items + news_items
+    combined = event_items + news_items
     combined.sort(key=lambda x: x["mins_ago"])
 
     sent_today = _load_sent_cache()
@@ -152,15 +102,22 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
         if art["title"] not in sent_today and art["title"] not in seen_now:
             sent_today.add(art["title"])
             seen_now.add(art["title"])
-            tag = "🏛️ [Filing]" if art["source"] == "FILING" else "📰 [News]"
+
+            if art["source"] == "EVENT":
+                tag = "📊 [Event/Result]"
+            elif art["source"] == "FILING":
+                tag = "🏛️ [Filing]"
+            else:
+                tag = "📰 [News]"
+
             inline_link = f" — {art['link']}" if art.get("link") else ""
             new_lines.append(f"• {tag} {art['title']} ({art['mins_ago']}m ago){inline_link}")
 
     debug = {
-        "announcements_matched": len(filing_items),
+        "filing_raw_count": raw_filings,
+        "events_and_filings_matched": len(event_items),
         "news_matched": len(news_items),
         "new_unsent": len(new_lines),
-        **filing_debug,
     }
 
     if not new_lines:
@@ -168,10 +125,11 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     _save_sent_cache(sent_today)
 
-    header = f"⚡ *All New {clean_sym or 'NSE/BSE'} News & Filings (Last {max_age_mins}m):*\n"
+    header = f"⚡ *All New {clean_sym or 'NSE/BSE'} Events, Filings & News (Last {max_age_mins}m):*\n"
     message = header + "\n".join(new_lines[:15])
     if len(new_lines) > 15:
         message += f"\n...and {len(new_lines) - 15} more updates."
 
     return message, new_lines, debug
+    
     
