@@ -308,12 +308,17 @@ BAD_SYMBOLS = set()
 def send_whatsapp_alert(message):
     try:
         base_url = "https://api." + "textmebot.com" + "/send.php"
-        url = f"{base_url}?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
-        res = requests.get(url, timeout=8)
-        time.sleep(2)
+        payload = {
+            "recipient": WA_PHONE,
+            "apikey": WA_API_KEY,
+            "text": message,
+        }
+        res = requests.post(base_url, data=payload, timeout=12)
+        time.sleep(5)
         return res.text
     except Exception as e:
         return str(e)
+        
         
         
 
