@@ -307,13 +307,14 @@ BAD_SYMBOLS = set()
 
 def send_whatsapp_alert(message):
     try:
-        base_url = "http://" + "api." + "textmebot.com" + "/send.php"
+        base_url = "https://api." + "textmebot.com" + "/send.php"
         url = f"{base_url}?recipient={WA_PHONE}&apikey={WA_API_KEY}&text={requests.utils.quote(message)}"
-        res = requests.get(url, timeout=10)
-        time.sleep(6)
+        res = requests.get(url, timeout=8)
+        time.sleep(2)
         return res.text
     except Exception as e:
         return str(e)
+        
         
 
 @app.route("/api/test-wa", methods=["GET"])
@@ -411,21 +412,23 @@ def api_check_news():
     try:
         symbol = request.args.get("symbol", "").strip().upper()
         mins = int(request.args.get("mins", 60))
-        msg, updates, debug = build_news_and_filings_alert(symbol=symbol, max_age_mins=mins)
+        messages, updates, debug = build_news_and_filings_alert(symbol=symbol, max_age_mins=mins)
 
-        if msg:
+        for msg in messages:
             send_whatsapp_alert(msg)
 
         return jsonify({
             "status": "ok",
             "symbol": symbol or "NSE_MARKET",
             "window_mins": mins,
+            "messages_sent": len(messages),
             "new_updates_sent": len(updates),
             "updates": updates,
             "debug": debug,
         })
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
+        
         
     
     
