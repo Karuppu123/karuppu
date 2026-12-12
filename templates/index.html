@@ -54,6 +54,12 @@
   </style>
 </head>
 <body>
+    <!-- Live Logs Box -->
+<div style="background: #111; color: #0f0; padding: 15px; border-radius: 8px; font-family: monospace; margin-top: 20px; max-height: 300px; overflow-y: auto;">
+    <h3 style="margin-top: 0; color: #fff;">Live Logs (/api/logs)</h3>
+    <div id="log-container">Loading logs...</div>
+</div>
+    
 <div class="container">
   <h1>NSE All Stocks Live Screener</h1>
   <div class="sub" id="statusText">Fetching NSE stock list automatically...</div>
@@ -345,6 +351,21 @@ function resetRemoved() {
       box.innerHTML = "Failed to load news: " + e.message;
     }
   }
+    async function loadLogs() {
+    try {
+        const res = await fetch('/api/logs');
+        const data = await res.json();
+        const box = document.getElementById('log-container');
+        box.innerHTML = data.logs.length 
+            ? data.logs.map(line => `<div style="margin-bottom: 4px;">${line}</div>`).join('')
+            : 'No logs yet.';
+    } catch (err) {
+        console.error('Failed to fetch logs:', err);
+    }
+}
+
+loadLogs();
+setInterval(loadLogs, 5000); // Auto-refresh every 5 seconds
     
 init();
 </script>
