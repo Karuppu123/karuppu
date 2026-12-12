@@ -6,6 +6,13 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import requests
 from events_alerts import fetch_corporate_events_and_filings
+from logger_config import get_logger
+
+logger = get_logger(__name__)
+
+def your_function():
+    logger.info("Running inside separate file")
+
 
 
 CACHE_FILE = "/tmp/sent_news.json"
