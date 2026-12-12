@@ -87,6 +87,7 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     return articles
 
+
 def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     clean_sym = symbol.strip().upper()
 
@@ -106,14 +107,14 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
             seen_now.add(art["title"])
 
             if art["source"] == "EVENT":
-                tag = "📊 [Event/Result]"
+                tag = "📊 [Event]"
             elif art["source"] == "FILING":
                 tag = "🏛️ [Filing]"
             else:
                 tag = "📰 [News]"
 
-            inline_link = f" — {art['link']}" if art.get("link") else ""
-            new_lines.append(f"• {tag} {art['title']} ({art['mins_ago']}m ago){inline_link}")
+            inline_link = f" {art['link']}" if art.get("link") else ""
+            new_lines.append(f"• {tag} {art['title']} ({art['mins_ago']}m){inline_link}")
 
     debug = {
         "filing_raw_count": raw_filings,
@@ -127,18 +128,10 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     _save_sent_cache(sent_today)
 
-    # Split into up to 2 messages of 12 items each (24 updates max) to fit Vercel's 10s limit
-    header = f"⚡ *All New {clean_sym or 'NSE/BSE'} Events, Filings & News (Last {max_age_mins}m):*\n"
-    capped_lines = new_lines[:24]
-    messages = []
+    # Send ALL updates in 1 single WhatsApp message (no item limit)
+    header = f"⚡ *All {len(new_lines)} New {clean_sym or 'NSE/BSE'} Events, Filings & News (Last {max_age_mins}m):*\n"
+    full_message = header + "\n".join(new_lines)
 
-    for i in range(0, len(capped_lines), 12):
-        chunk = "\n".join(capped_lines[i : i + 12])
-        if i == 0:
-            chunk = header + chunk
-        if i + 12 >= len(capped_lines) and len(new_lines) > 24:
-            chunk += f"\n...and {len(new_lines) - 24} more updates."
-        messages.append(chunk)
-
-    return messages, new_lines, debug
+    return [full_message], new_lines, debug
+    
     
