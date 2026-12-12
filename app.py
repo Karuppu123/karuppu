@@ -19,7 +19,7 @@ from watchlist import FALLBACK_SYMBOLS
 from watchlist import ALERT_WATCHLIST
 from new import get_all_new_updates_messages
 from nse_alerts import build_news_and_filings_alert
-from logger_config import get_logger
+from logger_config import get_logger, LOG_BUFFER
 
 
 
@@ -93,6 +93,10 @@ def get_all_nse_symbols():
 def index():
     logger.info("Home page (index.html) loaded")
     return render_template("index.html")
+    # API endpoint to get logs as JSON
+@app.route("/api/logs")
+def api_logs():
+    return jsonify({"logs": list(reversed(LOG_BUFFER))})
 
 
 @app.route("/api/symbols")
