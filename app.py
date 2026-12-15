@@ -101,6 +101,7 @@ def api_symbols():
     return jsonify(get_all_nse_symbols())
 
 
+
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
     symbols = [
@@ -124,7 +125,6 @@ def api_prices():
     if to_fetch:
         tickers = [f"{s}.NS" for s in to_fetch]
         try:
-            # 5m intraday candles over 5d ensures latest session price & exact previous close
             df = yf.download(
                 tickers,
                 period="5d",
@@ -200,7 +200,15 @@ def api_prices():
                     "from_low": 0,
                 }
 
-    return jsonify([results_map[s] for s in symbols])
+    # Filter strictly to stocks priced between ₹100.00 and ₹1,000.00
+    filtered_results = [
+        results_map[s]
+        for s in symbols
+        if isinstance(results_map[s].get("price"), (int, float))
+        and 100.0 <= results_map[s]["price"] <= 1000.0
+    ]
+    return jsonify(filtered_results)
+
 
 
 @app.route("/api/export", methods=["POST"])
