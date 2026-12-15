@@ -315,6 +315,7 @@ def send_telegram_alert(message):
         payload = {
             "chat_id": TG_CHAT_ID,
             "text": message[:4096],
+            "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }
         res = requests.post(url, data=payload, timeout=12)
@@ -322,6 +323,7 @@ def send_telegram_alert(message):
     except Exception as e:
         logger.error(f"Telegram alert failed: {e}")
         return {"ok": False, "error": str(e)}
+
 
 
 
