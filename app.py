@@ -300,6 +300,7 @@ def manifest():
 TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 TELEGRAM_BOT_TOKEN = TG_BOT_TOKEN
+
 MIN_ALERT_PCT = 5.0  # Current price must be at least +5.0%
 MAX_ALERT_PCT = 7.0  # Current price must not exceed +7.0%
 STOCK_CACHE_FILE = "/tmp/alerted_stocks.json"
@@ -337,6 +338,34 @@ def _save_alerted_stocks(alerted_set):
         pass
 
 
+def send_telegram_alert(message):
+    try:
+        base_url = "https://" + "api." + "telegram.org" + "/bot"
+        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
+        payload = {
+            "chat_id": TG_CHAT_ID,
+            "text": message[:4096],
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        res = requests.post(url, data=payload, timeout=12)
+        return res.json()
+    except Exception as e:
+        logger.error(f"Telegram alert failed: {e}")
+        return {"ok": False, "error": str(e)}
+
+
+# Alias so any existing calls continue to work seamlessly
+send_whatsapp_alert = send_telegram_alert
+
+
+@app.route("/api/test-tg", methods=["GET"])
+@app.route("/api/test-wa", methods=["GET"])
+def api_test_tg():
+    reply = send_telegram_alert("\u2705 <b>Test Alert:</b> Python + Vercel + Telegram Bot connected!")
+    return jsonify({"status": "ok", "telegram_reply": reply})
+
+
 def get_nse_buyers_sellers(symbol):
     """Fetches Total Buy Qty (Buyers) and Total Sell Qty (Sellers) from NSE trade_info."""
     global NSE_COOKIE_TIME
@@ -358,6 +387,7 @@ def get_nse_buyers_sellers(symbol):
     return None, None
 
 
+BATCH_INDEX = 0
 BATCH_SIZE = 100
 
 
@@ -468,10 +498,6 @@ def api_check_alerts():
         })
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
-
-
-            
-             
 
 
 @app.route("/api/check-news", methods=["GET"])
