@@ -359,6 +359,35 @@ def api_test_tg():
 
 BATCH_INDEX = 0
 BATCH_SIZE = 100
+NSE_API_SESSION = requests.Session()
+NSE_API_SESSION.headers.update({
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://nseindia.com",
+})
+NSE_COOKIE_TIME = 0
+
+def get_nse_buyers_sellers(symbol):
+    """Fetches Total Buy Qty (Buyers) and Total Sell Qty (Sellers) from NSE trade_info."""
+    global NSE_COOKIE_TIME
+    try:
+        # Refresh NSE homepage cookie every 5 minutes
+        if time.time() - NSE_COOKIE_TIME > 300:
+            NSE_API_SESSION.get("https://nseindia.com", timeout=6)
+            NSE_COOKIE_TIME = time.time()
+
+        encoded_sym = urllib.parse.quote(symbol)
+        url = f"https://nseindia.com{encoded_sym}&section=trade_info"
+        res = NSE_API_SESSION.get(url, timeout=6)
+        if res.status_code == 200:
+            order_book = res.json().get("marketDeptOrderBook", {})
+            buy_qty = int(order_book.get("totalBuyQuantity", 0))
+            sell_qty = int(order_book.get("totalSellQuantity", 0))
+            return buy_qty, sell_qty
+    except Exception:
+        pass
+    return None, None
 
 
 @app.route("/api/check-alerts", methods=["GET"])
@@ -424,11 +453,16 @@ def api_check_alerts():
                 # Check ONLY Current price gain between 5.0% and 7.0%
                 curr_gain_pct = round(((current - prev_close) / prev_close) * 100, 2)
 
-                if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
-                    # Calculate Today's High to Current price difference & % change
+                                if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
                     diff_from_high = round(current - day_high, 2)
                     pct_from_high = round((diff_from_high / day_high) * 100, 2)
                     sign = "+" if diff_from_high > 0 else ""
+
+                    buy_qty, sell_qty = get_nse_buyers_sellers(sym)
+                    if buy_qty is not None and sell_qty is not None:
+                        depth_line = f"  Buyers: {buy_qty:,} | Sellers: {sell_qty:,}"
+                    else:
+                        depth_line = "  Buyers/Sellers: N/A (NSE blocked)"
 
                     alerted_today.add(sym)
                     triggered.append({
@@ -439,13 +473,17 @@ def api_check_alerts():
                         "current": current,
                         "diff_from_high": diff_from_high,
                         "pct_from_high": pct_from_high,
+                        "buyers": buy_qty,
+                        "sellers": sell_qty,
                     })
 
                     alert_lines.append(
                         f"\u2022 <b>{sym}</b> (+{curr_gain_pct}% today) | Current: \u20b9{current}\n"
                         f"  Today High: \u20b9{day_high} | Low: \u20b9{day_low}\n"
-                        f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)"
+                        f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)\n"
+                        f"{depth_line}"
                     )
+
             except Exception:
                 continue
 
