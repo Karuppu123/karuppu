@@ -405,16 +405,17 @@ def api_check_alerts():
                 prev = float(prev_day["Close"].iloc[-1])
                 pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
-                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
+                                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
                     ALERTED_TODAY[alert_key] = True
                     triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
-                    alert_lines.append(f"â€¢ {sym}: +{pct}% (â‚¹{round(price, 2)})")
+                    alert_lines.append(f"\u2022 {sym}: +{pct}% (\u20b9{round(price, 2)})")  # <-- LINE 1 (around line 346)
             except Exception:
                 continue
 
         if alert_lines:
-            msg = "ðŸš¨ NSE 5%â€“7% Gain Alerts:\n" + "\n".join(alert_lines)
+            msg = "\U0001F6A8 NSE 5%\u20137% Gain Alerts:\n" + "\n".join(alert_lines)      # <-- LINE 2 (around line 351)
             send_telegram_alert(msg)
+
 
         return jsonify({
             "status": "ok",
