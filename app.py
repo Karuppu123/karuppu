@@ -310,7 +310,7 @@ BAD_SYMBOLS = set()
 
 def send_telegram_alert(message):
     try:
-        url = f"https://telegram.org{TELEGRAM_BOT_TOKEN}/sendMessage"
+        url = "https://telegram.org" + TELEGRAM_BOT_TOKEN + "/sendMessage"
         
 
         payload = {
