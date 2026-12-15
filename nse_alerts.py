@@ -1,3 +1,4 @@
+import html
 import json
 import os
 import time
@@ -19,7 +20,6 @@ HEADERS = {
     "Referer": "https://bseindia.com",
 }
 
-
 def _load_sent_cache():
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -32,7 +32,6 @@ def _load_sent_cache():
         pass
     return set()
 
-
 def _save_sent_cache(sent_set):
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -40,7 +39,6 @@ def _save_sent_cache(sent_set):
             json.dump({"date": today_str, "titles": list(sent_set)}, f)
     except Exception:
         pass
-
 
 def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
     feeds = [
@@ -86,7 +84,6 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     return articles
 
-
 def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     clean_sym = symbol.strip().upper()
 
@@ -98,6 +95,7 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     sent_today = _load_sent_cache()
     new_lines = []
+    structured_updates = []
     seen_now = set()
 
     for art in combined:
@@ -112,8 +110,15 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
             else:
                 tag = "\U0001F4F0 [News]"
 
-            inline_link = f" {art['link']}" if art.get("link") else ""
-            new_lines.append(f"\u2022 {tag} {art['title']} ({art['mins_ago']}m){inline_link}")
+            safe_title = html.escape(art["title"])
+            if art.get("link"):
+                safe_link = html.escape(art["link"], quote=True)
+                headline_html = f'<a href="{safe_link}">{safe_title}</a>'
+            else:
+                headline_html = safe_title
+
+            new_lines.append(f"\u2022 {tag} {headline_html} ({art['mins_ago']}m)")
+            structured_updates.append(art)
 
     debug = {
         "filing_raw_count": raw_filings,
@@ -127,8 +132,7 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     _save_sent_cache(sent_today)
 
-    # Split into <=3800-char Telegram messages so nothing gets cut off at 4096 chars
-    header = f"\u26A1 All {len(new_lines)} New {clean_sym or 'NSE/BSE'} Events, Filings & News (Last {max_age_mins}m):\n"
+    header = f"\u26A1 <b>All {len(new_lines)} New {html.escape(clean_sym or 'NSE/BSE')} Events, Filings &amp; News (Last {max_age_mins}m):</b>\n"
     messages = []
     current_chunk = header
 
@@ -142,4 +146,4 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     if current_chunk.strip():
         messages.append(current_chunk.strip())
 
-    return messages, new_lines, debug
+    return messages, structured_updates, debug
