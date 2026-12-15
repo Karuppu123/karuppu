@@ -299,7 +299,7 @@ def manifest():
 # LIFETIME FREE TELEGRAM BOT CONFIGURATION
 # ==========================================
 TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9284390631:AAHmcpuTXPgluVzE6PsMzKCpewCpROjzxkk")
-TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "7695887258")
+TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "9164747625")
 
 MIN_ALERT_PCT = 5.0
 MAX_ALERT_PCT = 7.0
