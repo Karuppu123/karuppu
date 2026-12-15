@@ -295,17 +295,39 @@ def manifest():
     })
 
 
-# ==========================================
+
+            # ==========================================
 # LIFETIME FREE TELEGRAM BOT CONFIGURATION
 # ==========================================
 TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 TELEGRAM_BOT_TOKEN = TG_BOT_TOKEN
 
-MIN_ALERT_PCT = 5.0
-MAX_ALERT_PCT = 7.0
-ALERTED_TODAY = {}
+MIN_REACHED_PCT = 5.0  # Triggers for stocks that reached at least +5% today
+STOCK_CACHE_FILE = "/tmp/alerted_stocks.json"
 BAD_SYMBOLS = set()
+
+
+def _load_alerted_stocks():
+    today_str = time.strftime("%Y-%m-%d")
+    try:
+        if os.path.exists(STOCK_CACHE_FILE):
+            with open(STOCK_CACHE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if data.get("date") == today_str:
+                    return set(data.get("symbols", []))
+    except Exception:
+        pass
+    return set()
+
+
+def _save_alerted_stocks(alerted_set):
+    today_str = time.strftime("%Y-%m-%d")
+    try:
+        with open(STOCK_CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"date": today_str, "symbols": list(alerted_set)}, f)
+    except Exception:
+        pass
 
 
 def send_telegram_alert(message):
@@ -325,8 +347,6 @@ def send_telegram_alert(message):
         return {"ok": False, "error": str(e)}
 
 
-
-
 # Alias so any existing calls continue to work seamlessly
 send_whatsapp_alert = send_telegram_alert
 
@@ -334,7 +354,7 @@ send_whatsapp_alert = send_telegram_alert
 @app.route("/api/test-tg", methods=["GET"])
 @app.route("/api/test-wa", methods=["GET"])
 def api_test_tg():
-    reply = send_telegram_alert("✅ Test Alert: Python + Vercel + Telegram Bot connected!")
+    reply = send_telegram_alert("\u2705 <b>Test Alert:</b> Python + Vercel + Telegram Bot connected!")
     return jsonify({"status": "ok", "telegram_reply": reply})
 
 
@@ -345,19 +365,19 @@ BATCH_SIZE = 100
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
-        today_str = time.strftime("%Y-%m-%d")
         all_syms = [
             s.strip().upper()
             for s in ALERT_WATCHLIST
             if not s.strip().upper().endswith(("-ST", "-BE", "-SM", "-RR", "-BZ"))
         ]
 
-        # Advances to the next 100-stock batch every minute (11 batches = 11 mins full cycle)
+        # Advances to the next 100-stock batch every minute
         total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
         current_batch = int(time.time() // 60) % total_batches
         start = current_batch * BATCH_SIZE
         symbols = all_syms[start : start + BATCH_SIZE]
 
+        alerted_today = _load_alerted_stocks()
         tickers = [f"{s}.NS" for s in symbols]
         triggered = []
         alert_lines = []
@@ -372,8 +392,7 @@ def api_check_alerts():
         )
 
         for sym in symbols:
-            alert_key = f"{sym}_{today_str}"
-            if alert_key in ALERTED_TODAY:
+            if sym in alerted_today:
                 continue
 
             ticker = f"{sym}.NS"
@@ -395,19 +414,47 @@ def api_check_alerts():
                 latest_day = sub[sub.index.date == dates[-1]]
                 prev_day = sub[sub.index.date == dates[-2]]
 
-                price = float(latest_day["Close"].iloc[-1])
-                prev = float(prev_day["Close"].iloc[-1])
-                pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
+                prev_close = round(float(prev_day["Close"].iloc[-1]), 2)
+                day_high = round(float(latest_day["High"].max()), 2)
+                day_low = round(float(latest_day["Low"].min()), 2)
+                current = round(float(latest_day["Close"].iloc[-1]), 2)
 
-                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
-                    ALERTED_TODAY[alert_key] = True
-                    triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
-                    alert_lines.append(f"• {sym}: +{pct}% (₹{round(price, 2)})")
+                if prev_close <= 0 or day_high <= 0:
+                    continue
+
+                # Check if stock reached +5% today (either at Today's High or Current Price)
+                high_gain_pct = round(((day_high - prev_close) / prev_close) * 100, 2)
+                curr_gain_pct = round(((current - prev_close) / prev_close) * 100, 2)
+
+                if high_gain_pct >= MIN_REACHED_PCT or curr_gain_pct >= MIN_REACHED_PCT:
+                    # Calculate Today's High to Current price difference & % change
+                    diff_from_high = round(current - day_high, 2)
+                    pct_from_high = round((diff_from_high / day_high) * 100, 2)
+                    sign = "+" if diff_from_high > 0 else ""
+
+                    alerted_today.add(sym)
+                    triggered.append({
+                        "symbol": sym,
+                        "curr_gain_pct": curr_gain_pct,
+                        "high_gain_pct": high_gain_pct,
+                        "day_high": day_high,
+                        "day_low": day_low,
+                        "current": current,
+                        "diff_from_high": diff_from_high,
+                        "pct_from_high": pct_from_high,
+                    })
+
+                    alert_lines.append(
+                        f"\u2022 <b>{sym}</b> (+{curr_gain_pct}% today) | Current: \u20b9{current}\n"
+                        f"  Today High: \u20b9{day_high} | Low: \u20b9{day_low}\n"
+                        f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)"
+                    )
             except Exception:
                 continue
 
         if alert_lines:
-            msg = "🚨 NSE 5%–7% Gain Alerts:\n" + "\n".join(alert_lines)
+            _save_alerted_stocks(alerted_today)
+            msg = "\U0001F6A8 <b>NSE 5%+ Reached Stocks (High to Current):</b>\n\n" + "\n\n".join(alert_lines)
             send_telegram_alert(msg)
 
         return jsonify({
@@ -419,28 +466,6 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
 
-
-@app.route("/api/check-news", methods=["GET"])
-def api_check_news():
-    try:
-        symbol = request.args.get("symbol", "").strip().upper()
-        mins = int(request.args.get("mins", 60))
-        messages, updates, debug = build_news_and_filings_alert(symbol=symbol, max_age_mins=mins)
-
-        for msg in messages:
-            send_telegram_alert(msg)
-
-        return jsonify({
-            "status": "ok",
-            "symbol": symbol or "NSE_MARKET",
-            "window_mins": mins,
-            "messages_sent": len(messages),
-            "new_updates_sent": len(updates),
-            "updates": updates,
-            "debug": debug,
-        })
-    except Exception as err:
-        return jsonify({"status": "error", "details": str(err)}), 200
 
 
 if __name__ == "__main__":
