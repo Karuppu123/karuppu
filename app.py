@@ -367,24 +367,20 @@ def api_test_tg():
 
 
 def get_nse_buyers_sellers(symbol):
-    """Fetches Total Buy Qty (Buyers) and Total Sell Qty (Sellers) from NSE trade_info."""
-    global NSE_COOKIE_TIME
+def calc_buy_sell_volume(latest_day_df):
+    """Calculates intraday Buy Volume (green 5m candles) vs Sell Volume (red 5m candles)."""
     try:
-        if time.time() - NSE_COOKIE_TIME > 300:
-            NSE_API_SESSION.get("https://nseindia.com", timeout=6)
-            NSE_COOKIE_TIME = time.time()
-
-        encoded_sym = urllib.parse.quote(symbol)
-        url = f"https://nseindia.com{encoded_sym}&section=trade_info"
-        res = NSE_API_SESSION.get(url, timeout=6)
-        if res.status_code == 200:
-            order_book = res.json().get("marketDeptOrderBook", {})
-            buy_qty = int(order_book.get("totalBuyQuantity", 0))
-            sell_qty = int(order_book.get("totalSellQuantity", 0))
-            return buy_qty, sell_qty
+        green = latest_day_df[latest_day_df["Close"] >= latest_day_df["Open"]]
+        red = latest_day_df[latest_day_df["Close"] < latest_day_df["Open"]]
+        buy_vol = int(green["Volume"].sum())
+        sell_vol = int(red["Volume"].sum())
+        total_vol = buy_vol + sell_vol
+        buy_pct = round((buy_vol / total_vol) * 100) if total_vol > 0 else 0
+        sell_pct = 100 - buy_pct if total_vol > 0 else 0
+        return buy_vol, sell_vol, buy_pct, sell_pct
     except Exception:
-        pass
-    return None, None
+        return 0, 0, 0, 0
+
 
 
 BATCH_INDEX = 0
@@ -452,16 +448,13 @@ def api_check_alerts():
 
                 curr_gain_pct = round(((current - prev_close) / prev_close) * 100, 2)
 
-                if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
+                                if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
                     diff_from_high = round(current - day_high, 2)
                     pct_from_high = round((diff_from_high / day_high) * 100, 2)
                     sign = "+" if diff_from_high > 0 else ""
 
-                    buy_qty, sell_qty = get_nse_buyers_sellers(sym)
-                    if buy_qty is not None and sell_qty is not None:
-                        depth_line = f"  Buyers: {buy_qty:,} | Sellers: {sell_qty:,}"
-                    else:
-                        depth_line = "  Buyers/Sellers: N/A (NSE blocked)"
+                    buy_vol, sell_vol, buy_pct, sell_pct = calc_buy_sell_volume(latest_day)
+                    depth_line = f"  Buy Vol: {buy_vol:,} ({buy_pct}%) | Sell Vol: {sell_vol:,} ({sell_pct}%)"
 
                     alerted_today.add(sym)
                     triggered.append({
@@ -472,8 +465,8 @@ def api_check_alerts():
                         "current": current,
                         "diff_from_high": diff_from_high,
                         "pct_from_high": pct_from_high,
-                        "buyers": buy_qty,
-                        "sellers": sell_qty,
+                        "buy_vol": buy_vol,
+                        "sell_vol": sell_vol,
                     })
 
                     alert_lines.append(
@@ -482,6 +475,7 @@ def api_check_alerts():
                         f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)\n"
                         f"{depth_line}"
                     )
+
             except Exception:
                 continue
 
