@@ -629,8 +629,72 @@ def api_check_alerts():
 
                 # Filter strictly for stocks priced between ₹100.00 and ₹1,000.00
                 if not (100.0 <= current <= 1000.0):
+ BATCH_INDEX = 0
+BATCH_SIZE = 200
+
+@app.route("/api/check-alerts", methods=["GET"])
+def api_check_alerts():
+    try:
+        # Fetches all ~2,444 NSE mainboard EQ stocks (instead of just the 798 watchlist)
+        all_syms = get_all_nse_symbols()
+
+        # Advances to the next 200-stock batch every minute (~13 batches = 13 mins full cycle)
+        total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
+        current_batch = int(time.time() // 60) % total_batches
+        start = current_batch * BATCH_SIZE
+        symbols = all_syms[start : start + BATCH_SIZE]
+
+        alerted_today = _load_alerted_stocks()
+        tickers = [f"{s}.NS" for s in symbols]
+        triggered = []
+        alert_lines = []
+        in_price_range_count = 0
+
+        df = yf.download(
+            tickers,
+            period="5d",
+            interval="5m",
+            group_by="ticker",
+            threads=True,
+            progress=False,
+        )
+
+        for sym in symbols:
+            if sym in alerted_today:
+                continue
+
+            ticker = f"{sym}.NS"
+            try:
+                sub = df[ticker] if len(symbols) > 1 else df
+                sub = sub.dropna(subset=["Close"])
+                if sub.empty:
                     continue
 
+                if sub.index.tz is None:
+                    sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
+                else:
+                    sub.index = sub.index.tz_convert("Asia/Kolkata")
+
+                dates = sorted(list(set(sub.index.date)))
+                if len(dates) < 2:
+                    continue
+
+                latest_day = sub[sub.index.date == dates[-1]]
+                prev_day = sub[sub.index.date == dates[-2]]
+
+                prev_close = round(float(prev_day["Close"].iloc[-1]), 2)
+                day_high = round(float(latest_day["High"].max()), 2)
+                day_low = round(float(latest_day["Low"].min()), 2)
+                current = round(float(latest_day["Close"].iloc[-1]), 2)
+
+                if prev_close <= 0 or day_high <= 0:
+                    continue
+
+                # Filter strictly for stocks priced between ₹100.00 and ₹1,000.00
+                if not (100.0 <= current <= 1000.0):
+                    continue
+
+                in_price_range_count += 1
                 curr_gain_pct = round(((current - prev_close) / prev_close) * 100, 2)
 
                 if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
@@ -679,6 +743,7 @@ def api_check_alerts():
             "status": "ok",
             "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
             "checked": len(symbols),
+            "in_100_to_1000_range": in_price_range_count,
             "alerts_sent": triggered,
         })
     except Exception as err:
