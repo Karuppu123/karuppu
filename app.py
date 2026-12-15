@@ -254,7 +254,9 @@ def make_png(size):
 # ==========================================
 # LIFETIME FREE TELEGRAM BOT CONFIGURATION
 # ==========================================
-TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9284390631:AAHmcpuTXPgluVzE6PsMzKCpewCpROjzxkk").strip()
+TG_BOT_TOKEN = os.environ.get(
+    "TELEGRAM_BOT_TOKEN", "9284390631:AAHmcpuTXPgluVzE6PsMzKCpewCpROjzxkk"
+).strip()
 TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "9164747625").strip()
 
 MIN_ALERT_PCT = 5.0
@@ -265,11 +267,10 @@ BAD_SYMBOLS = set()
 
 def send_telegram_alert(message):
     try:
-        
-        url = f"{base_url}{TELEGRAM_BOT_TOKEN}/sendMessage"
-
+        base_url = "https://" + "api.telegram.org/bot"
+        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
         payload = {
-            "chat_id": TELEGRAM_CHAT_ID,
+            "chat_id": TG_CHAT_ID,
             "text": message[:4096],
             "disable_web_page_preview": True,
         }
