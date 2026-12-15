@@ -47,7 +47,6 @@ def get_all_nse_symbols():
     if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
         return ALL_SYMBOLS
 
-    # Only fetch Mainboard Equities CSV (do NOT fetch SME_EQUITY_L.csv)
     url = "https://nsearchives." + "nseindia.com" + "/content/equities/EQUITY_L.csv"
     try:
         r = SESSION.get(url, timeout=8)
@@ -58,7 +57,6 @@ def get_all_nse_symbols():
                 sym = (row.get("SYMBOL") or "").strip().upper()
                 ser = (row.get(" SERIES") or row.get("SERIES") or "").strip().upper()
 
-                # Keep ONLY regular EQ stocks; block ST, BE, SM, RR
                 if (
                     sym
                     and ser == "EQ"
@@ -74,7 +72,6 @@ def get_all_nse_symbols():
     except Exception:
         pass
 
-    # Filter fallback list too just in case
     clean_fallback = [
         s.strip().upper()
         for s in FALLBACK_SYMBOLS
@@ -122,7 +119,6 @@ def api_prices():
     if to_fetch:
         tickers = [f"{s}.NS" for s in to_fetch]
         try:
-            # 5m intraday candles over 5d ensures latest session price & exact previous close
             df = yf.download(
                 tickers,
                 period="5d",
@@ -234,7 +230,6 @@ def api_export():
 
 
 def make_png(size):
-    # Generates a solid #0f172a dark-slate PNG with a #38bdf8 sky-blue inner square
     bg = b"\x0f\x17\x2a\xff"
     fg = b"\x38\xbd\xf8\xff"
     margin = size // 4
@@ -256,50 +251,11 @@ def make_png(size):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
 
-@app.route("/icon-192.png")
-def icon_192():
-    return Response(make_png(192), mimetype="image/png")
-
-
-@app.route("/icon-512.png")
-def icon_512():
-    return Response(make_png(512), mimetype="image/png")
-
-
-@app.route("/manifest.json")
-def manifest():
-    return jsonify({
-        "id": "/",
-        "name": "NSE Live Watchlist",
-        "short_name": "NSE Watchlist",
-        "description": "Real-time NSE & BSE stock watchlist and portfolio tracker",
-        "start_url": "/",
-        "display": "standalone",
-        "background_color": "#0f172a",
-        "theme_color": "#0f172a",
-        "orientation": "portrait",
-        "icons": [
-            {
-                "src": "/icon-192.png",
-                "sizes": "192x192",
-                "type": "image/png",
-                "purpose": "any"
-            },
-            {
-                "src": "/icon-512.png",
-                "sizes": "512x512",
-                "type": "image/png",
-                "purpose": "any maskable"
-            }
-        ]
-    })
-
-
 # ==========================================
 # LIFETIME FREE TELEGRAM BOT CONFIGURATION
 # ==========================================
-TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9284390631:AAHmcpuTXPgluVzE6PsMzKCpewCpROjzxkk")
-TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "9164747625")
+TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9284390631:AAHmcpuTXPgluVzE6PsMzKCpewCpROjzxkk").strip()
+TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "9164747625").strip()
 
 MIN_ALERT_PCT = 5.0
 MAX_ALERT_PCT = 7.0
@@ -309,11 +265,12 @@ BAD_SYMBOLS = set()
 
 def send_telegram_alert(message):
     try:
-        url = f"https://telegram.org{TELEGRAM_BOT_TOKEN}/sendMessage"
-        
+        base_url = "https://" + "api.telegram.org/bot"
+        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
+
         payload = {
             "chat_id": TG_CHAT_ID,
-            "text": message[:4096],  # Telegram max message length is 4096 chars
+            "text": message[:4096],
             "disable_web_page_preview": True,
         }
         res = requests.post(url, data=payload, timeout=12)
@@ -323,7 +280,6 @@ def send_telegram_alert(message):
         return {"ok": False, "error": str(e)}
 
 
-# Alias so any existing calls continue to work seamlessly
 send_whatsapp_alert = send_telegram_alert
 
 
@@ -348,7 +304,6 @@ def api_check_alerts():
             if not s.strip().upper().endswith(("-ST", "-BE", "-SM", "-RR", "-BZ"))
         ]
 
-        # Advances to the next 100-stock batch every minute (11 batches = 11 mins full cycle)
         total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
         current_batch = int(time.time() // 60) % total_batches
         start = current_batch * BATCH_SIZE
@@ -367,7 +322,7 @@ def api_check_alerts():
             progress=False,
         )
 
-        for sym in symbols:
+                for sym in symbols:
             alert_key = f"{sym}_{today_str}"
             if alert_key in ALERTED_TODAY:
                 continue
@@ -441,3 +396,4 @@ def api_check_news():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
+
