@@ -293,10 +293,7 @@ def manifest():
             }
         ]
     })
-
-
-
-            # ==========================================
+# ==========================================
 # LIFETIME FREE TELEGRAM BOT CONFIGURATION
 # ==========================================
 TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -304,6 +301,10 @@ TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 TELEGRAM_BOT_TOKEN = TG_BOT_TOKEN
 
 MIN_REACHED_PCT = 5.0  # Triggers for stocks that reached at least +5% today
+STOCK_CACHE_FILE = "/tmp/alerted_stocks.json"
+
+MIN_ALERT_PCT = 5.0  # Current price must be at least +5.0%
+MAX_ALERT_PCT = 7.0  # Current price must not exceed +7.0%
 STOCK_CACHE_FILE = "/tmp/alerted_stocks.json"
 BAD_SYMBOLS = set()
 
@@ -330,35 +331,6 @@ def _save_alerted_stocks(alerted_set):
         pass
 
 
-def send_telegram_alert(message):
-    try:
-        base_url = "https://" + "api." + "telegram.org" + "/bot"
-        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
-        payload = {
-            "chat_id": TG_CHAT_ID,
-            "text": message[:4096],
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        }
-        res = requests.post(url, data=payload, timeout=12)
-        return res.json()
-    except Exception as e:
-        logger.error(f"Telegram alert failed: {e}")
-        return {"ok": False, "error": str(e)}
-
-
-# Alias so any existing calls continue to work seamlessly
-send_whatsapp_alert = send_telegram_alert
-
-
-@app.route("/api/test-tg", methods=["GET"])
-@app.route("/api/test-wa", methods=["GET"])
-def api_test_tg():
-    reply = send_telegram_alert("\u2705 <b>Test Alert:</b> Python + Vercel + Telegram Bot connected!")
-    return jsonify({"status": "ok", "telegram_reply": reply})
-
-
-BATCH_INDEX = 0
 BATCH_SIZE = 100
 
 
@@ -422,11 +394,10 @@ def api_check_alerts():
                 if prev_close <= 0 or day_high <= 0:
                     continue
 
-                # Check if stock reached +5% today (either at Today's High or Current Price)
-                high_gain_pct = round(((day_high - prev_close) / prev_close) * 100, 2)
+                # Check ONLY Current price gain between 5.0% and 7.0%
                 curr_gain_pct = round(((current - prev_close) / prev_close) * 100, 2)
 
-                if high_gain_pct >= MIN_REACHED_PCT or curr_gain_pct >= MIN_REACHED_PCT:
+                if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
                     # Calculate Today's High to Current price difference & % change
                     diff_from_high = round(current - day_high, 2)
                     pct_from_high = round((diff_from_high / day_high) * 100, 2)
@@ -436,7 +407,6 @@ def api_check_alerts():
                     triggered.append({
                         "symbol": sym,
                         "curr_gain_pct": curr_gain_pct,
-                        "high_gain_pct": high_gain_pct,
                         "day_high": day_high,
                         "day_low": day_low,
                         "current": current,
@@ -454,7 +424,7 @@ def api_check_alerts():
 
         if alert_lines:
             _save_alerted_stocks(alerted_today)
-            msg = "\U0001F6A8 <b>NSE 5%+ Reached Stocks (High to Current):</b>\n\n" + "\n\n".join(alert_lines)
+            msg = "\U0001F6A8 <b>NSE 5%\u20137% Gain Alerts (High to Current):</b>\n\n" + "\n\n".join(alert_lines)
             send_telegram_alert(msg)
 
         return jsonify({
@@ -466,6 +436,8 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
 
+
+             
 
 
 if __name__ == "__main__":
