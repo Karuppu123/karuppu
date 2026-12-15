@@ -265,11 +265,11 @@ BAD_SYMBOLS = set()
 
 def send_telegram_alert(message):
     try:
-        base_url = "https://" + "api.telegram.org/bot"
-        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
+        
+        url = f"{base_url}{TELEGRAM_BOT_TOKEN}/sendMessage"
 
         payload = {
-            "chat_id": TG_CHAT_ID,
+            "chat_id": TELEGRAM_CHAT_ID,
             "text": message[:4096],
             "disable_web_page_preview": True,
         }
