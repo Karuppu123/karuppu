@@ -565,8 +565,7 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
 
 
 BATCH_INDEX = 0
-BATCH_SIZE = 100
-
+BATCH_SIZE = 200
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
@@ -577,6 +576,7 @@ def api_check_alerts():
             if not s.strip().upper().endswith(("-ST", "-BE", "-SM", "-RR", "-BZ"))
         ]
 
+        # Advances to the next 200-stock batch every minute (4 batches = 4 mins full cycle)
         total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
         current_batch = int(time.time() // 60) % total_batches
         start = current_batch * BATCH_SIZE
@@ -616,8 +616,6 @@ def api_check_alerts():
                 if len(dates) < 2:
                     continue
 
-
-
                 latest_day = sub[sub.index.date == dates[-1]]
                 prev_day = sub[sub.index.date == dates[-2]]
 
@@ -629,6 +627,10 @@ def api_check_alerts():
                 if prev_close <= 0 or day_high <= 0:
                     continue
 
+                # Filter strictly for stocks priced between ₹100.00 and ₹1,000.00
+                if not (100.0 <= current <= 1000.0):
+                    continue
+
                 curr_gain_pct = round(((current - prev_close) / prev_close) * 100, 2)
 
                 if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
@@ -636,7 +638,7 @@ def api_check_alerts():
                     pct_from_high = round((diff_from_high / day_high) * 100, 2)
                     sign = "+" if diff_from_high > 0 else ""
 
-                    verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct = analyze_stock_setup(
+                    verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct, event_summary = analyze_stock_setup(
                         sym, latest_day, sub, current, day_high, pct_from_high
                     )
 
@@ -652,6 +654,7 @@ def api_check_alerts():
                         "pct_from_high": pct_from_high,
                         "buy_vol": buy_vol,
                         "sell_vol": sell_vol,
+                        "latest_event": event_summary,
                     })
 
                     checklist_str = "\n    ".join(checks)
@@ -661,14 +664,15 @@ def api_check_alerts():
                         f"  Today High: \u20b9{day_high} | Low: \u20b9{day_low}\n"
                         f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)\n"
                         f"  Buy Vol: {buy_vol:,} ({buy_pct}%) | Sell Vol: {sell_vol:,} ({sell_pct}%)\n"
-                        f"  <b>Chart Analysis:</b>\n    {checklist_str}"
+                        f"  <b>Chart Analysis:</b>\n    {checklist_str}\n"
+                        f"  \U0001F4C5 <b>Latest Event:</b> {event_summary}"
                     )
             except Exception:
                 continue
 
         if alert_lines:
             _save_alerted_stocks(alerted_today)
-            msg = "\U0001F6A8 <b>NSE 5%\u20137% Chart-Fitted Alerts:</b>\n\n" + "\n\n".join(alert_lines)
+            msg = "\U0001F6A8 <b>NSE 5%\u20137% Chart-Fitted Alerts (\u20b9100\u2013\u20b91,000):</b>\n\n" + "\n\n".join(alert_lines)
             send_telegram_alert(msg)
 
         return jsonify({
