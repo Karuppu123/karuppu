@@ -333,43 +333,22 @@ function resetRemoved() {
   }
 
   async function loadNewsPanel() {
-  const box = document.getElementById("newsContent");
-  const sym = document.getElementById("searchInput").value.trim().toUpperCase();
-  box.innerHTML = "Loading latest NSE filings & news...";
-  try {
-    const url = sym
-  ? `/api/check-news?symbol=${encodeURIComponent(sym)}&mins=360&view=1`
-  : `/api/check-news?mins=360&view=1`;
-      
-    const res = await fetch(url);
-    const data = await res.json();
-    if (data.updates && data.updates.length > 0) {
-      box.innerHTML = data.updates.map(line => `
-        <div style="padding: 8px 0; border-bottom: 1px solid #334155; line-height: 1.45;">
-          ${line}
-        </div>
-      `).join("");
-
-      box.querySelectorAll("a").forEach(a => {
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        a.style.color = "#38bdf8";
-        a.style.textDecoration = "none";
-        a.style.fontWeight = "500";
-      });
-    } else {
-      box.innerHTML = "No new headlines or NSE announcements in the last 6 hours.";
+    const box = document.getElementById("newsContent");
+    const sym = document.getElementById("searchInput").value.trim().toUpperCase();
+    box.innerHTML = "Loading latest NSE filings & news...";
+    try {
+      const url = sym ? `/api/check-news?symbol=${encodeURIComponent(sym)}&mins=360` : `/api/check-news?mins=360`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.updates && data.updates.length > 0) {
+        box.innerHTML = data.updates.map(line => `<div>${line}</div>`).join("");
+      } else {
+        box.innerHTML = "No new headlines or NSE announcements in the last 6 hours.";
+      }
+    } catch (e) {
+      box.innerHTML = "Failed to load news: " + e.message;
     }
-  } catch (e) {
-    box.innerHTML = "Failed to load news: " + e.message;
   }
-}
- 
-window.addEventListener("DOMContentLoaded", () => {
-  const openNewsBtn = document.querySelector("[onclick*='News'], #openNewsBtn");
-  if (openNewsBtn) openNewsBtn.click();
-});
-    
     
 
 
