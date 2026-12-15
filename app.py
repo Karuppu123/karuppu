@@ -357,20 +357,24 @@ def api_test_tg():
     reply = send_telegram_alert("\u2705 <b>Test Alert:</b> Python + Vercel + Telegram Bot connected!")
     return jsonify({"status": "ok", "telegram_reply": reply})
 
-def get_latest_stock_event(sym):
-    """Finds the latest corporate event/news (bonus, dividend, results, etc.) with IST date & time."""
-    # 1. Check live RSS announcements first (last 24 hours)
+
+    def get_latest_stock_event(sym):
+    """Finds the latest corporate event/news (bonus, dividend, results) using company name + yfinance actions."""
+    company_name = sym
+    ticker_obj = None
     try:
-        events, _ = fetch_corporate_events_and_filings(symbol=sym, max_age_mins=1440)
-        if events:
-            top = events[0]
-            return True, f"{top['title']} ({top['mins_ago']}m ago)"
+        ticker_obj = yf.Ticker(f"{sym}.NS")
+        info = ticker_obj.info or {}
+        raw_name = info.get("shortName") or info.get("longName") or sym
+        # Clean suffixes like "Limited", "Ltd.", "India" for better news search matches
+        company_name = raw_name.replace("Limited", "").replace("Ltd.", "").replace("Ltd", "").strip()
     except Exception:
         pass
 
-    # 2. Fallback to Google News RSS for recent bonus, dividend, quarterly results, orders, etc.
+    # 1. Search Google News RSS using BOTH Ticker Symbol & Company Name
     try:
-        query = urllib.parse.quote(f"{sym} NSE (bonus OR dividend OR results OR quarter OR order OR filing)")
+        search_terms = f'("{sym}" OR "{company_name}") (bonus OR dividend OR results OR quarter OR order OR profit OR NSE)'
+        query = urllib.parse.quote(search_terms)
         rss_url = f"https://google.com{query}&hl=en-IN&gl=IN&ceid=IN:en"
         res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
         if res.status_code == 200:
@@ -397,7 +401,25 @@ def get_latest_stock_event(sym):
     except Exception:
         pass
 
+    # 2. Fallback to yfinance Corporate Actions (Last Dividend / Bonus / Stock Split)
+    try:
+        if ticker_obj is not None:
+            actions = ticker_obj.actions
+            if actions is not None and not actions.empty:
+                last_date = actions.index[-1]
+                last_row = actions.iloc[-1]
+                date_str = last_date.strftime("%d-%b-%Y")
+                div = float(last_row.get("Dividends", 0))
+                split = float(last_row.get("Stock Splits", 0))
+                if div > 0:
+                    return True, f"Dividend \u20b9{div}/share [Ex-Date: {date_str}]"
+                if split > 0:
+                    return True, f"Bonus/Split ({split}x) [Ex-Date: {date_str}]"
+    except Exception:
+        pass
+
     return False, "No recent bonus/dividend/results found"
+
 
 
 def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from_high):
