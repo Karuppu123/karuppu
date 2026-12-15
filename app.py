@@ -474,6 +474,29 @@ def api_check_alerts():
              
 
 
+@app.route("/api/check-news", methods=["GET"])
+def api_check_news():
+    try:
+        symbol = request.args.get("symbol", "").strip().upper()
+        mins = int(request.args.get("mins", 60))
+        messages, updates, debug = build_news_and_filings_alert(symbol=symbol, max_age_mins=mins)
+
+        for msg in messages:
+            send_telegram_alert(msg)
+
+        return jsonify({
+            "status": "ok",
+            "symbol": symbol or "NSE_MARKET",
+            "window_mins": mins,
+            "messages_sent": len(messages),
+            "new_updates_sent": len(updates),
+            "updates": updates,
+            "debug": debug,
+        })
+    except Exception as err:
+        return jsonify({"status": "error", "details": str(err)}), 200
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
 
