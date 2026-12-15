@@ -686,6 +686,7 @@ def api_check_alerts():
 
 
 
+
 @app.route("/api/check-news", methods=["GET"])
 def api_check_news():
     try:
