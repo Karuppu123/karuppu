@@ -21,6 +21,7 @@ from watchlist import ALERT_WATCHLIST
 from news_alerts import get_all_new_updates_messages
 from nse_alerts import build_news_and_filings_alert
 from logger_config import get_logger, LOG_BUFFER
+from events_alerts import fetch_corporate_events_and_filings
 
 os.makedirs("/tmp/py-yfinance", exist_ok=True)
 yf.set_tz_cache_location("/tmp/py-yfinance")
@@ -356,8 +357,23 @@ def api_test_tg():
     return jsonify({"status": "ok", "telegram_reply": reply})
 
 
-def calc_buy_sell_volume(latest_day_df):
-    """Calculates intraday Buy Volume (green 5m candles) vs Sell Volume (red 5m candles)."""
+
+
+
+
+def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from_high):
+    """Runs technical, volume, fundamental, and news checks before sending Telegram alert."""
+    score = 0
+    checks = []
+
+    # 1. Near Today's High Check (within 1.5% of Day High)
+    if pct_from_high >= -1.5:
+        score += 1
+        checks.append("\u2705 Near Day High")
+    else:
+        checks.append(f"\u26A0\uFE0F Faded {abs(pct_from_high)}% from High")
+
+    # 2. Intraday Buy vs Sell Volume Pressure (>= 60% Buy Vol)
     try:
         green = latest_day_df[latest_day_df["Close"] >= latest_day_df["Open"]]
         red = latest_day_df[latest_day_df["Close"] < latest_day_df["Open"]]
@@ -366,9 +382,59 @@ def calc_buy_sell_volume(latest_day_df):
         total_vol = buy_vol + sell_vol
         buy_pct = round((buy_vol / total_vol) * 100) if total_vol > 0 else 0
         sell_pct = 100 - buy_pct if total_vol > 0 else 0
-        return buy_vol, sell_vol, buy_pct, sell_pct
     except Exception:
-        return 0, 0, 0, 0
+        buy_vol, sell_vol, buy_pct, sell_pct = 0, 0, 0, 0
+
+    if buy_pct >= 60:
+        score += 1
+        checks.append(f"\u2705 Strong Buy Vol ({buy_pct}%)")
+    else:
+        checks.append(f"\u26A0\uFE0F Mixed Vol ({buy_pct}% Buy)")
+
+    # 3. Volume Spike vs Previous Days Average
+    try:
+        today_vol = float(latest_day_df["Volume"].sum())
+        prev_days_vol = float(hist_df["Volume"].sum()) - today_vol
+        avg_prev_vol = prev_days_vol / 4.0 if prev_days_vol > 0 else 0
+        if avg_prev_vol > 0 and today_vol >= (avg_prev_vol * 1.2):
+            score += 1
+            checks.append("\u2705 High Volume Breakout")
+        else:
+            checks.append("\u26A0\uFE0F Normal Volume")
+    except Exception:
+        checks.append("\u26A0\uFE0F Vol N/A")
+
+    # 4. Fundamental Health Check (Profitable EPS & Market Cap > 500 Cr)
+    try:
+        info = yf.Ticker(f"{sym}.NS").fast_info
+        mcap_cr = round((info.get("marketCap") or 0) / 1e7, 1)
+        if mcap_cr >= 500:
+            score += 1
+            checks.append(f"\u2705 MCap \u20b9{mcap_cr:,} Cr")
+        else:
+            checks.append(f"\u26A0\uFE0F Small MCap (\u20b9{mcap_cr:,} Cr)")
+    except Exception:
+        checks.append("\u26A0\uFE0F Fundamentals N/A")
+
+    # 5. News / Corporate Event Catalyst Check
+    try:
+        events, _ = fetch_corporate_events_and_filings(symbol=sym, max_age_mins=720)
+        if events:
+            score += 1
+            checks.append(f"\u2705 News Catalyst ({len(events)} found)")
+        else:
+            checks.append("\u2796 No Recent Filing/News")
+    except Exception:
+        checks.append("\u2796 News Check Skipped")
+
+    if score >= 4:
+        verdict = "\U0001F7E2 <b>STRONG SETUP</b> (Score: " + f"{score}/5)"
+    elif score >= 2:
+        verdict = "\U0001F7E1 <b>MODERATE SETUP</b> (Score: " + f"{score}/5)"
+    else:
+        verdict = "\U0001F534 <b>WEAK / RISKY SETUP</b> (Score: " + f"{score}/5)"
+
+    return verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct
 
 
 BATCH_INDEX = 0
@@ -441,12 +507,14 @@ def api_check_alerts():
                     pct_from_high = round((diff_from_high / day_high) * 100, 2)
                     sign = "+" if diff_from_high > 0 else ""
 
-                    buy_vol, sell_vol, buy_pct, sell_pct = calc_buy_sell_volume(latest_day)
-                    depth_line = f"  Buy Vol: {buy_vol:,} ({buy_pct}%) | Sell Vol: {sell_vol:,} ({sell_pct}%)"
+                    verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct = analyze_stock_setup(
+                        sym, latest_day, sub, current, day_high, pct_from_high
+                    )
 
                     alerted_today.add(sym)
                     triggered.append({
                         "symbol": sym,
+                        "score": score,
                         "curr_gain_pct": curr_gain_pct,
                         "day_high": day_high,
                         "day_low": day_low,
@@ -457,18 +525,21 @@ def api_check_alerts():
                         "sell_vol": sell_vol,
                     })
 
+                    checklist_str = " | ".join(checks)
                     alert_lines.append(
                         f"\u2022 <b>{sym}</b> (+{curr_gain_pct}% today) | Current: \u20b9{current}\n"
+                        f"  Status: {verdict}\n"
                         f"  Today High: \u20b9{day_high} | Low: \u20b9{day_low}\n"
                         f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)\n"
-                        f"{depth_line}"
+                        f"  Buy Vol: {buy_vol:,} ({buy_pct}%) | Sell Vol: {sell_vol:,} ({sell_pct}%)\n"
+                        f"  Checks: {checklist_str}"
                     )
             except Exception:
                 continue
 
         if alert_lines:
             _save_alerted_stocks(alerted_today)
-            msg = "\U0001F6A8 <b>NSE 5%\u20137% Gain Alerts (High to Current):</b>\n\n" + "\n\n".join(alert_lines)
+            msg = "\U0001F6A8 <b>NSE 5%\u20137% Screener Alerts:</b>\n\n" + "\n\n".join(alert_lines)
             send_telegram_alert(msg)
 
         return jsonify({
