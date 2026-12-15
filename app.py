@@ -298,8 +298,8 @@ def manifest():
 # ==========================================
 # LIFETIME FREE TELEGRAM BOT CONFIGURATION
 # ==========================================
-TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9284390631:AAHmcpuTXPgluVzE6PsMzKCpewCpROjzxkk").strip()
-TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "9164747625").strip()
+TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 TELEGRAM_BOT_TOKEN = TG_BOT_TOKEN
 
 MIN_ALERT_PCT = 5.0
@@ -309,19 +309,27 @@ BAD_SYMBOLS = set()
 
 
 def send_telegram_alert(message):
+    if not TELEGRAM_BOT_TOKEN or not TG_CHAT_ID:
+        app.logger.error("Telegram credentials missing")
+        return False
+
     try:
-        url = "https://telegram.org" + TELEGRAM_BOT_TOKEN + "/sendMessage"
-        
+        base_url = "https://" + "api." + "telegram.org" + "/bot"
+        url = f"{base_url}{TELEGRAM_BOT_TOKEN}/sendMessage"
 
         payload = {
             "chat_id": TG_CHAT_ID,
-            "text": message[:4096],  # Telegram max message length is 4096 chars
+            "text": message[:4096],
             "disable_web_page_preview": True,
         }
-        res = requests.post(url, data=payload, timeout=12)
-        return res.json()
+        response = requests.post(url, json=payload, timeout=10)
+        if response.status_code == 200:
+            return True
+        else:
+            app.logger.error(f"Telegram API error: {response.text}")
+            return False
     except Exception as e:
-        logger.error(f"Telegram alert failed: {e}")
+        app.logger.error(f"Telegram alert failed: {e}")
         return {"ok": False, "error": str(e)}
 
 
