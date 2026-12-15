@@ -360,21 +360,25 @@ def api_test_tg():
     from datetime import timedelta
 from events_alerts import fetch_corporate_events_and_filings
 
+
 def get_latest_stock_event(sym):
-    """Finds the latest corporate event/news (bonus, dividend, results, etc.) with IST date & time."""
-    # 1. Check live RSS announcements first (last 24 hours)
+    """Finds the latest corporate event/news with a clickable HTML link and IST timestamp."""
+    company_name = sym
+    ticker_obj = None
     try:
-        events, _ = fetch_corporate_events_and_filings(symbol=sym, max_age_mins=1440)
-        if events:
-            top = events[0]
-            return True, f"{top['title']} ({top['mins_ago']}m ago)"
+        ticker_obj = yf.Ticker(f"{sym}.NS")
+        info = ticker_obj.info or {}
+        raw_name = info.get("shortName") or info.get("longName") or sym
+        company_name = raw_name.replace("Limited", "").replace("Ltd.", "").replace("Ltd", "").strip()
     except Exception:
         pass
 
-    # 2. Fallback to Google News RSS for recent bonus, dividend, quarterly results, orders, etc.
+    # 1. Search Google News RSS using BOTH Ticker Symbol & Company Name
     try:
-        query = urllib.parse.quote(f"{sym} NSE (bonus OR dividend OR results OR quarter OR order OR filing)")
-        rss_url = f"https://google.com{query}&hl=en-IN&gl=IN&ceid=IN:en"
+        search_terms = f'("{sym}" OR "{company_name}") (bonus OR dividend OR results OR quarter OR order OR profit OR NSE)'
+        query = urllib.parse.quote(search_terms)
+        rss_base = "https://news." + "google.com" + "/rss/search?q="
+        rss_url = f"{rss_base}{query}&hl=en-IN&gl=IN&ceid=IN:en"
         res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
         if res.status_code == 200:
             root = ET.fromstring(res.text)
@@ -382,21 +386,44 @@ def get_latest_stock_event(sym):
             parsed_items = []
             for item in items[:10]:
                 title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
                 pub_str = (item.findtext("pubDate") or "").strip()
                 if not title or not pub_str:
                     continue
                 try:
                     dt_utc = parsedate_to_datetime(pub_str)
                     dt_ist = dt_utc.astimezone(timezone(timedelta(hours=5, minutes=30)))
-                    parsed_items.append((dt_ist, title))
+                    parsed_items.append((dt_ist, title, link))
                 except Exception:
                     continue
 
             if parsed_items:
                 parsed_items.sort(key=lambda x: x[0], reverse=True)
-                latest_dt, latest_title = parsed_items[0]
+                latest_dt, latest_title, latest_link = parsed_items[0]
                 formatted_time = latest_dt.strftime("%d-%b-%Y %I:%M %p IST")
-                return True, f"{latest_title} [{formatted_time}]"
+                safe_title = html.escape(latest_title)
+                if latest_link:
+                    safe_link = html.escape(latest_link, quote=True)
+                    return True, f'<a href="{safe_link}">{safe_title}</a> [{formatted_time}]'
+                return True, f"{safe_title} [{formatted_time}]"
+    except Exception:
+        pass
+
+    # 2. Fallback to yfinance Corporate Actions with clickable NSE Quote link
+    try:
+        if ticker_obj is not None:
+            actions = ticker_obj.actions
+            if actions is not None and not actions.empty:
+                last_date = actions.index[-1]
+                last_row = actions.iloc[-1]
+                date_str = last_date.strftime("%d-%b-%Y")
+                div = float(last_row.get("Dividends", 0))
+                split = float(last_row.get("Stock Splits", 0))
+                nse_link = f"https://nseindia.com{urllib.parse.quote(sym)}"
+                if div > 0:
+                    return True, f'<a href="{nse_link}">Dividend \u20b9{div}/share</a> [Ex-Date: {date_str}]'
+                if split > 0:
+                    return True, f'<a href="{nse_link}">Bonus/Split ({split}x)</a> [Ex-Date: {date_str}]'
     except Exception:
         pass
 
@@ -404,7 +431,7 @@ def get_latest_stock_event(sym):
 
 
 def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from_high):
-    """Runs intraday VWAP, volume, 50/200-DMA, 14-day RSI, and market cap checks."""
+    """Runs intraday VWAP, volume, 50/200-DMA, 14-day RSI, market cap, and clickable event checks."""
     score = 0
     checks = []
 
@@ -426,7 +453,6 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
         else:
             checks.append(f"\u26A0\uFE0F Below VWAP (\u20b9{vwap})")
     except Exception:
-        vwap = 0
         checks.append("\u26A0\uFE0F VWAP N/A")
 
     # 3. Intraday Buy vs Sell Volume Pressure (>= 60% Buy Vol)
@@ -469,11 +495,11 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
             sma200 = round(float(closes.tail(200).mean()), 2)
             if current > sma50 and current > sma200:
                 score += 1
-                checks.append(f"\u2705 Above 50 & 200 DMA")
+                checks.append("\u2705 Above 50 & 200 DMA")
             elif current > sma50:
-                checks.append(f"\u26A0\uFE0F Above 50 DMA, Below 200 DMA")
+                checks.append("\u26A0\uFE0F Above 50 DMA, Below 200 DMA")
             else:
-                checks.append(f"\u26A0\uFE0F Downtrend (Below 50/200 DMA)")
+                checks.append("\u26A0\uFE0F Downtrend (Below 50/200 DMA)")
         elif len(closes) >= 50:
             sma50 = round(float(closes.tail(50).mean()), 2)
             if current > sma50:
@@ -484,7 +510,6 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
         else:
             checks.append("\u26A0\uFE0F Short Chart History")
 
-        # 14-Day RSI
         if len(closes) >= 15:
             delta = closes.diff()
             gain = delta.clip(lower=0).tail(14).mean()
@@ -513,14 +538,22 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     except Exception:
         checks.append("\u26A0\uFE0F MCap N/A")
 
-    if score >= 5:
-        verdict = f"\U0001F7E2 <b>STRONG CHART FIT</b> (Score: {score}/7)"
-    elif score >= 3:
-        verdict = f"\U0001F7E1 <b>MODERATE CHART FIT</b> (Score: {score}/7)"
+    # 8. Clickable Latest Event / Bonus / Dividend / Results Check
+    has_event, event_summary = get_latest_stock_event(sym)
+    if has_event:
+        score += 1
+        checks.append("\u2705 Event/News Found")
     else:
-        verdict = f"\U0001F534 <b>WEAK / RISKY CHART FIT</b> (Score: {score}/7)"
+        checks.append("\u2796 No Recent Event")
 
-    return verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct
+    if score >= 6:
+        verdict = f"\U0001F7E2 <b>STRONG CHART FIT</b> (Score: {score}/8)"
+    elif score >= 3:
+        verdict = f"\U0001F7E1 <b>MODERATE CHART FIT</b> (Score: {score}/8)"
+    else:
+        verdict = f"\U0001F534 <b>WEAK / RISKY CHART FIT</b> (Score: {score}/8)"
+
+    return verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct, event_summary
 
 
 BATCH_INDEX = 0
@@ -574,6 +607,8 @@ def api_check_alerts():
                 dates = sorted(list(set(sub.index.date)))
                 if len(dates) < 2:
                     continue
+
+
 
                 latest_day = sub[sub.index.date == dates[-1]]
                 prev_day = sub[sub.index.date == dates[-2]]
