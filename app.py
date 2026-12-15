@@ -310,8 +310,9 @@ BAD_SYMBOLS = set()
 
 def send_telegram_alert(message):
     try:
-        url = f"https://telegram.org{TELEGRAM_BOT_TOKEN}/sendMessage"
-        
+        host = "api.telegram.org"
+url = "https://" + host + "/bot" + TG_BOT_TOKEN + "/sendMessage"
+
         payload = {
             "chat_id": TG_CHAT_ID,
             "text": message[:4096],  # Telegram max message length is 4096 chars
