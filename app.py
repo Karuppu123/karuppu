@@ -317,11 +317,13 @@ def send_telegram_alert(message):
         base_url = "https://" + "api." + "telegram.org" + "/bot"
         url = f"{base_url}{TELEGRAM_BOT_TOKEN}/sendMessage"
 
-        payload = {
+            payload = {
             "chat_id": TG_CHAT_ID,
             "text": message[:4096],
+            "parse_mode": "HTML",
             "disable_web_page_preview": True,
-        }
+                }
+        
         response = requests.post(url, json=payload, timeout=10)
         if response.status_code == 200:
             return True
