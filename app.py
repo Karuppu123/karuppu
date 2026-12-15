@@ -300,7 +300,7 @@ def manifest():
 # ==========================================
 TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-
+TELEGRAM_BOT_TOKEN = TG_BOT_TOKEN
 
 MIN_ALERT_PCT = 5.0
 MAX_ALERT_PCT = 7.0
