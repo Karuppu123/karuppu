@@ -1,5 +1,6 @@
 import base64
 import csv
+import html
 import io
 import os
 import time
@@ -12,17 +13,14 @@ import yfinance as yf
 import json
 import urllib.parse
 import xml.etree.ElementTree as ET
-from datetime import timedelta
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from email.utils import parsedate_to_datetime
 from flask import Flask, render_template, jsonify, request, send_file, Response
 
-from watchlist import FALLBACK_SYMBOLS
-from watchlist import ALERT_WATCHLIST
+from watchlist import FALLBACK_SYMBOLS, ALERT_WATCHLIST
 from news_alerts import get_all_new_updates_messages
 from nse_alerts import build_news_and_filings_alert
 from logger_config import get_logger, LOG_BUFFER
-from events_alerts import fetch_corporate_events_and_filings
 
 os.makedirs("/tmp/py-yfinance", exist_ok=True)
 yf.set_tz_cache_location("/tmp/py-yfinance")
@@ -43,13 +41,11 @@ PRICE_CACHE = {}
 EXCLUDED_SERIES = {"ST", "BE", "SM", "RR", "BZ", "IT", "GC"}
 EXCLUDED_SUFFIXES = ("-ST", "-BE", "-SM", "-RR", "-BZ")
 
-
 def get_all_nse_symbols():
     global ALL_SYMBOLS, SYM_TIME
     if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
         return ALL_SYMBOLS
 
-    # Only fetch Mainboard Equities CSV (do NOT fetch SME_EQUITY_L.csv)
     url = "https://nsearchives." + "nseindia.com" + "/content/equities/EQUITY_L.csv"
     try:
         r = SESSION.get(url, timeout=8)
@@ -59,8 +55,6 @@ def get_all_nse_symbols():
             for row in reader:
                 sym = (row.get("SYMBOL") or "").strip().upper()
                 ser = (row.get(" SERIES") or row.get("SERIES") or "").strip().upper()
-
-                # Keep ONLY regular EQ stocks; block ST, BE, SM, RR
                 if (
                     sym
                     and ser == "EQ"
@@ -76,7 +70,6 @@ def get_all_nse_symbols():
     except Exception:
         pass
 
-    # Filter fallback list too just in case
     clean_fallback = [
         s.strip().upper()
         for s in FALLBACK_SYMBOLS
@@ -84,23 +77,18 @@ def get_all_nse_symbols():
     ]
     return ALL_SYMBOLS or sorted(list(set(clean_fallback)))
 
-
 @app.route("/")
 def index():
     logger.info("Home page (index.html) loaded")
     return render_template("index.html")
 
-
 @app.route("/api/logs")
 def api_logs():
     return jsonify({"logs": list(reversed(LOG_BUFFER))})
 
-
 @app.route("/api/symbols")
 def api_symbols():
     return jsonify(get_all_nse_symbols())
-
-
 
 @app.route("/api/prices", methods=["POST"])
 def api_prices():
@@ -200,7 +188,6 @@ def api_prices():
                     "from_low": 0,
                 }
 
-    # Filter strictly to stocks priced between ₹100.00 and ₹1,000.00
     filtered_results = [
         results_map[s]
         for s in symbols
@@ -208,8 +195,6 @@ def api_prices():
         and 100.0 <= results_map[s]["price"] <= 1000.0
     ]
     return jsonify(filtered_results)
-
-
 
 @app.route("/api/export", methods=["POST"])
 def api_export():
@@ -242,9 +227,7 @@ def api_export():
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
-
 def make_png(size):
-    # Generates a solid #0f172a dark-slate PNG with a #38bdf8 sky-blue inner square
     bg = b"\x0f\x17\x2a\xff"
     fg = b"\x38\xbd\xf8\xff"
     margin = size // 4
@@ -265,16 +248,13 @@ def make_png(size):
     ihdr = struct.pack("!IIBBBBB", size, size, 8, 6, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
-
 @app.route("/icon-192.png")
 def icon_192():
     return Response(make_png(192), mimetype="image/png")
 
-
 @app.route("/icon-512.png")
 def icon_512():
     return Response(make_png(512), mimetype="image/png")
-
 
 @app.route("/manifest.json")
 def manifest():
@@ -303,6 +283,7 @@ def manifest():
             }
         ]
     })
+
 # ==========================================
 # LIFETIME FREE TELEGRAM BOT CONFIGURATION
 # ==========================================
@@ -310,11 +291,10 @@ TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 TELEGRAM_BOT_TOKEN = TG_BOT_TOKEN
 
-MIN_ALERT_PCT = 5.0  # Current price must be at least +5.0%
-MAX_ALERT_PCT = 7.0  # Current price must not exceed +7.0%
+MIN_ALERT_PCT = 5.0
+MAX_ALERT_PCT = 7.0
 STOCK_CACHE_FILE = "/tmp/alerted_stocks.json"
 BAD_SYMBOLS = set()
-
 
 def _load_alerted_stocks():
     today_str = time.strftime("%Y-%m-%d")
@@ -328,7 +308,6 @@ def _load_alerted_stocks():
         pass
     return set()
 
-
 def _save_alerted_stocks(alerted_set):
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -336,7 +315,6 @@ def _save_alerted_stocks(alerted_set):
             json.dump({"date": today_str, "symbols": list(alerted_set)}, f)
     except Exception:
         pass
-
 
 def send_telegram_alert(message):
     try:
@@ -354,20 +332,13 @@ def send_telegram_alert(message):
         logger.error(f"Telegram alert failed: {e}")
         return {"ok": False, "error": str(e)}
 
-
-# Alias so any existing calls continue to work seamlessly
 send_whatsapp_alert = send_telegram_alert
-
 
 @app.route("/api/test-tg", methods=["GET"])
 @app.route("/api/test-wa", methods=["GET"])
 def api_test_tg():
     reply = send_telegram_alert("\u2705 <b>Test Alert:</b> Python + Vercel + Telegram Bot connected!")
     return jsonify({"status": "ok", "telegram_reply": reply})
-
-    from datetime import timedelta
-from events_alerts import fetch_corporate_events_and_filings
-
 
 def get_latest_stock_event(sym):
     """Finds the latest corporate event/news with a clickable HTML link and IST timestamp."""
@@ -381,7 +352,6 @@ def get_latest_stock_event(sym):
     except Exception:
         pass
 
-    # 1. Search Google News RSS using BOTH Ticker Symbol & Company Name
     try:
         search_terms = f'("{sym}" OR "{company_name}") (bonus OR dividend OR results OR quarter OR order OR profit OR NSE)'
         query = urllib.parse.quote(search_terms)
@@ -417,7 +387,6 @@ def get_latest_stock_event(sym):
     except Exception:
         pass
 
-    # 2. Fallback to yfinance Corporate Actions with clickable NSE Quote link
     try:
         if ticker_obj is not None:
             actions = ticker_obj.actions
@@ -437,20 +406,17 @@ def get_latest_stock_event(sym):
 
     return False, "No recent bonus/dividend/results found"
 
-
 def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from_high):
     """Runs intraday VWAP, volume, 50/200-DMA, 14-day RSI, market cap, and clickable event checks."""
     score = 0
     checks = []
 
-    # 1. Near Today's High Check (within 1.5% of Day High)
     if pct_from_high >= -1.5:
         score += 1
         checks.append("\u2705 Near Day High")
     else:
         checks.append(f"\u26A0\uFE0F Faded {abs(pct_from_high)}% from High")
 
-    # 2. Intraday VWAP Support Check
     try:
         typical_price = (latest_day_df["High"] + latest_day_df["Low"] + latest_day_df["Close"]) / 3.0
         vol_sum = float(latest_day_df["Volume"].sum())
@@ -463,7 +429,6 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     except Exception:
         checks.append("\u26A0\uFE0F VWAP N/A")
 
-    # 3. Intraday Buy vs Sell Volume Pressure (>= 60% Buy Vol)
     try:
         green = latest_day_df[latest_day_df["Close"] >= latest_day_df["Open"]]
         red = latest_day_df[latest_day_df["Close"] < latest_day_df["Open"]]
@@ -481,7 +446,6 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     else:
         checks.append(f"\u26A0\uFE0F Mixed Vol ({buy_pct}% Buy)")
 
-    # 4. Volume Spike vs Previous Days Average
     try:
         today_vol = float(latest_day_df["Volume"].sum())
         prev_days_vol = float(hist_df["Volume"].sum()) - today_vol
@@ -494,7 +458,6 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     except Exception:
         checks.append("\u26A0\uFE0F Vol N/A")
 
-    # 5 & 6. Daily Chart Trend: 50-DMA, 200-DMA, and 14-Day RSI
     try:
         daily = yf.Ticker(f"{sym}.NS").history(period="1y", interval="1d")
         closes = daily["Close"].dropna()
@@ -534,7 +497,6 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     except Exception:
         checks.append("\u26A0\uFE0F DMA/RSI N/A")
 
-    # 7. Fundamental Size Check (Market Cap >= 500 Cr)
     try:
         info = yf.Ticker(f"{sym}.NS").fast_info
         mcap_cr = round((info.get("marketCap") or 0) / 1e7, 1)
@@ -546,7 +508,6 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     except Exception:
         checks.append("\u26A0\uFE0F MCap N/A")
 
-    # 8. Clickable Latest Event / Bonus / Dividend / Results Check
     has_event, event_summary = get_latest_stock_event(sym)
     if has_event:
         score += 1
@@ -563,82 +524,14 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
 
     return verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct, event_summary
 
-
 BATCH_INDEX = 0
 BATCH_SIZE = 200
 
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
-        all_syms = [
-            s.strip().upper()
-            for s in ALERT_WATCHLIST
-            if not s.strip().upper().endswith(("-ST", "-BE", "-SM", "-RR", "-BZ"))
-        ]
-
-        # Advances to the next 200-stock batch every minute (4 batches = 4 mins full cycle)
-        total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
-        current_batch = int(time.time() // 60) % total_batches
-        start = current_batch * BATCH_SIZE
-        symbols = all_syms[start : start + BATCH_SIZE]
-
-        alerted_today = _load_alerted_stocks()
-        tickers = [f"{s}.NS" for s in symbols]
-        triggered = []
-        alert_lines = []
-
-        df = yf.download(
-            tickers,
-            period="5d",
-            interval="5m",
-            group_by="ticker",
-            threads=True,
-            progress=False,
-        )
-
-        for sym in symbols:
-            if sym in alerted_today:
-                continue
-
-            ticker = f"{sym}.NS"
-            try:
-                sub = df[ticker] if len(symbols) > 1 else df
-                sub = sub.dropna(subset=["Close"])
-                if sub.empty:
-                    continue
-
-                if sub.index.tz is None:
-                    sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
-                else:
-                    sub.index = sub.index.tz_convert("Asia/Kolkata")
-
-                dates = sorted(list(set(sub.index.date)))
-                if len(dates) < 2:
-                    continue
-
-                latest_day = sub[sub.index.date == dates[-1]]
-                prev_day = sub[sub.index.date == dates[-2]]
-
-                prev_close = round(float(prev_day["Close"].iloc[-1]), 2)
-                day_high = round(float(latest_day["High"].max()), 2)
-                day_low = round(float(latest_day["Low"].min()), 2)
-                current = round(float(latest_day["Close"].iloc[-1]), 2)
-
-                if prev_close <= 0 or day_high <= 0:
-                    continue
-
-                # Filter strictly for stocks priced between ₹100.00 and ₹1,000.00
-                if not (100.0 <= current <= 1000.0):
- BATCH_INDEX = 0
-BATCH_SIZE = 200
-
-@app.route("/api/check-alerts", methods=["GET"])
-def api_check_alerts():
-    try:
-        # Fetches all ~2,444 NSE mainboard EQ stocks (instead of just the 798 watchlist)
         all_syms = get_all_nse_symbols()
 
-        # Advances to the next 200-stock batch every minute (~13 batches = 13 mins full cycle)
         total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
         current_batch = int(time.time() // 60) % total_batches
         start = current_batch * BATCH_SIZE
@@ -690,7 +583,6 @@ def api_check_alerts():
                 if prev_close <= 0 or day_high <= 0:
                     continue
 
-                # Filter strictly for stocks priced between ₹100.00 and ₹1,000.00
                 if not (100.0 <= current <= 1000.0):
                     continue
 
@@ -749,9 +641,6 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
 
-
-
-
 @app.route("/api/check-news", methods=["GET"])
 def api_check_news():
     try:
@@ -773,7 +662,6 @@ def api_check_news():
         })
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
-
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
