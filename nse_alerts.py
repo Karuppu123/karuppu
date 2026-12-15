@@ -17,6 +17,7 @@ HEADERS = {
     "Referer": "https://bseindia.com",
 }
 
+
 def _load_sent_cache():
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -29,6 +30,7 @@ def _load_sent_cache():
         pass
     return set()
 
+
 def _save_sent_cache(sent_set):
     today_str = time.strftime("%Y-%m-%d")
     try:
@@ -36,6 +38,7 @@ def _save_sent_cache(sent_set):
             json.dump({"date": today_str, "titles": list(sent_set)}, f)
     except Exception:
         pass
+
 
 def _fetch_exchange_announcements(symbol="", max_age_mins=MAX_AGE_MINUTES):
     """Fetches official corporate announcements via open Indian financial RSS feeds (no 403 blocks)."""
@@ -135,6 +138,7 @@ def _fetch_market_news(symbol="", max_age_mins=MAX_AGE_MINUTES):
 
     return articles
 
+
 def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     clean_sym = symbol.strip().upper()
 
@@ -152,9 +156,9 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
         if art["title"] not in sent_today and art["title"] not in seen_now:
             sent_today.add(art["title"])
             seen_now.add(art["title"])
-            tag = "ðŸ›ï¸ [Filing]" if art["source"] == "FILING" else "ðŸ“° [News]"
-            inline_link = f" â€” {art['link']}" if art.get("link") else ""
-            new_lines.append(f"â€¢ {tag} {art['title']} ({art['mins_ago']}m ago){inline_link}")
+            tag = "🏛️ [Filing]" if art["source"] == "FILING" else "📰 [News]"
+            inline_link = f" — {art['link']}" if art.get("link") else ""
+            new_lines.append(f"• {tag} {art['title']} ({art['mins_ago']}m ago){inline_link}")
 
     debug = {
         "announcements_matched": len(filing_items),
@@ -164,14 +168,13 @@ def build_news_and_filings_alert(symbol="", max_age_mins=MAX_AGE_MINUTES):
     }
 
     if not new_lines:
-        return None, [], debug
+        return [], [], debug
 
     _save_sent_cache(sent_today)
 
-    header = f"âš¡ *All New {clean_sym or 'NSE/BSE'} News & Filings (Last {max_age_mins}m):*\n"
+    header = f"⚡ All New {clean_sym or 'NSE/BSE'} News & Filings (Last {max_age_mins}m):\n"
     message = header + "\n".join(new_lines[:15])
     if len(new_lines) > 15:
         message += f"\n...and {len(new_lines) - 15} more updates."
 
-    return message, new_lines, debug
-    
+    return [message], new_lines, debug
