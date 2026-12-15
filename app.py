@@ -404,7 +404,7 @@ def get_latest_stock_event(sym):
 
 
 def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from_high):
-    """Runs technical, volume, fundamental, and corporate event checks with timestamp."""
+    """Runs intraday VWAP, volume, 50/200-DMA, 14-day RSI, and market cap checks."""
     score = 0
     checks = []
 
@@ -415,7 +415,21 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     else:
         checks.append(f"\u26A0\uFE0F Faded {abs(pct_from_high)}% from High")
 
-    # 2. Intraday Buy vs Sell Volume Pressure (>= 60% Buy Vol)
+    # 2. Intraday VWAP Support Check
+    try:
+        typical_price = (latest_day_df["High"] + latest_day_df["Low"] + latest_day_df["Close"]) / 3.0
+        vol_sum = float(latest_day_df["Volume"].sum())
+        vwap = round(float((typical_price * latest_day_df["Volume"]).sum() / vol_sum), 2) if vol_sum > 0 else 0
+        if vwap > 0 and current >= vwap:
+            score += 1
+            checks.append(f"\u2705 Above VWAP (\u20b9{vwap})")
+        else:
+            checks.append(f"\u26A0\uFE0F Below VWAP (\u20b9{vwap})")
+    except Exception:
+        vwap = 0
+        checks.append("\u26A0\uFE0F VWAP N/A")
+
+    # 3. Intraday Buy vs Sell Volume Pressure (>= 60% Buy Vol)
     try:
         green = latest_day_df[latest_day_df["Close"] >= latest_day_df["Open"]]
         red = latest_day_df[latest_day_df["Close"] < latest_day_df["Open"]]
@@ -433,7 +447,7 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     else:
         checks.append(f"\u26A0\uFE0F Mixed Vol ({buy_pct}% Buy)")
 
-    # 3. Volume Spike vs Previous Days Average
+    # 4. Volume Spike vs Previous Days Average
     try:
         today_vol = float(latest_day_df["Volume"].sum())
         prev_days_vol = float(hist_df["Volume"].sum()) - today_vol
@@ -446,7 +460,48 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     except Exception:
         checks.append("\u26A0\uFE0F Vol N/A")
 
-    # 4. Fundamental Size Check (Market Cap >= 500 Cr)
+    # 5 & 6. Daily Chart Trend: 50-DMA, 200-DMA, and 14-Day RSI
+    try:
+        daily = yf.Ticker(f"{sym}.NS").history(period="1y", interval="1d")
+        closes = daily["Close"].dropna()
+        if len(closes) >= 200:
+            sma50 = round(float(closes.tail(50).mean()), 2)
+            sma200 = round(float(closes.tail(200).mean()), 2)
+            if current > sma50 and current > sma200:
+                score += 1
+                checks.append(f"\u2705 Above 50 & 200 DMA")
+            elif current > sma50:
+                checks.append(f"\u26A0\uFE0F Above 50 DMA, Below 200 DMA")
+            else:
+                checks.append(f"\u26A0\uFE0F Downtrend (Below 50/200 DMA)")
+        elif len(closes) >= 50:
+            sma50 = round(float(closes.tail(50).mean()), 2)
+            if current > sma50:
+                score += 1
+                checks.append("\u2705 Above 50 DMA")
+            else:
+                checks.append("\u26A0\uFE0F Below 50 DMA")
+        else:
+            checks.append("\u26A0\uFE0F Short Chart History")
+
+        # 14-Day RSI
+        if len(closes) >= 15:
+            delta = closes.diff()
+            gain = delta.clip(lower=0).tail(14).mean()
+            loss = (-delta.clip(upper=0)).tail(14).mean()
+            rs = gain / loss if loss > 0 else 100
+            rsi14 = round(100 - (100 / (1 + rs)), 1)
+            if 50 <= rsi14 <= 72:
+                score += 1
+                checks.append(f"\u2705 Healthy RSI ({rsi14})")
+            elif rsi14 > 72:
+                checks.append(f"\u26A0\uFE0F Overbought RSI ({rsi14})")
+            else:
+                checks.append(f"\u26A0\uFE0F Weak RSI ({rsi14})")
+    except Exception:
+        checks.append("\u26A0\uFE0F DMA/RSI N/A")
+
+    # 7. Fundamental Size Check (Market Cap >= 500 Cr)
     try:
         info = yf.Ticker(f"{sym}.NS").fast_info
         mcap_cr = round((info.get("marketCap") or 0) / 1e7, 1)
@@ -458,22 +513,14 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     except Exception:
         checks.append("\u26A0\uFE0F MCap N/A")
 
-    # 5. Corporate Event / Bonus / Dividend / Quarterly Results Check
-    has_event, event_summary = get_latest_stock_event(sym)
-    if has_event:
-        score += 1
-        checks.append("\u2705 Event/News Found")
+    if score >= 5:
+        verdict = f"\U0001F7E2 <b>STRONG CHART FIT</b> (Score: {score}/7)"
+    elif score >= 3:
+        verdict = f"\U0001F7E1 <b>MODERATE CHART FIT</b> (Score: {score}/7)"
     else:
-        checks.append("\u2796 No Recent Event")
+        verdict = f"\U0001F534 <b>WEAK / RISKY CHART FIT</b> (Score: {score}/7)"
 
-    if score >= 4:
-        verdict = f"\U0001F7E2 <b>STRONG SETUP</b> (Score: {score}/5)"
-    elif score >= 2:
-        verdict = f"\U0001F7E1 <b>MODERATE SETUP</b> (Score: {score}/5)"
-    else:
-        verdict = f"\U0001F534 <b>WEAK / RISKY SETUP</b> (Score: {score}/5)"
-
-    return verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct, event_summary
+    return verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct
 
 
 BATCH_INDEX = 0
@@ -546,7 +593,7 @@ def api_check_alerts():
                     pct_from_high = round((diff_from_high / day_high) * 100, 2)
                     sign = "+" if diff_from_high > 0 else ""
 
-                    verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct, event_summary = analyze_stock_setup(
+                    verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct = analyze_stock_setup(
                         sym, latest_day, sub, current, day_high, pct_from_high
                     )
 
@@ -562,25 +609,23 @@ def api_check_alerts():
                         "pct_from_high": pct_from_high,
                         "buy_vol": buy_vol,
                         "sell_vol": sell_vol,
-                        "latest_event": event_summary,
                     })
 
-                    checklist_str = " | ".join(checks)
+                    checklist_str = "\n    ".join(checks)
                     alert_lines.append(
                         f"\u2022 <b>{sym}</b> (+{curr_gain_pct}% today) | Current: \u20b9{current}\n"
-                        f"  Status: {verdict}\n"
+                        f"  Chart Fit: {verdict}\n"
                         f"  Today High: \u20b9{day_high} | Low: \u20b9{day_low}\n"
                         f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)\n"
                         f"  Buy Vol: {buy_vol:,} ({buy_pct}%) | Sell Vol: {sell_vol:,} ({sell_pct}%)\n"
-                        f"  Checks: {checklist_str}\n"
-                        f"  \U0001F4C5 <b>Latest Event:</b> {event_summary}"
+                        f"  <b>Chart Analysis:</b>\n    {checklist_str}"
                     )
             except Exception:
                 continue
 
         if alert_lines:
             _save_alerted_stocks(alerted_today)
-            msg = "\U0001F6A8 <b>NSE 5%\u20137% Screener Alerts:</b>\n\n" + "\n\n".join(alert_lines)
+            msg = "\U0001F6A8 <b>NSE 5%\u20137% Chart-Fitted Alerts:</b>\n\n" + "\n\n".join(alert_lines)
             send_telegram_alert(msg)
 
         return jsonify({
