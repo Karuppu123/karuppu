@@ -357,6 +357,9 @@ def api_test_tg():
     reply = send_telegram_alert("\u2705 <b>Test Alert:</b> Python + Vercel + Telegram Bot connected!")
     return jsonify({"status": "ok", "telegram_reply": reply})
 
+    from datetime import timedelta
+from events_alerts import fetch_corporate_events_and_filings
+
 def get_latest_stock_event(sym):
     """Finds the latest corporate event/news (bonus, dividend, results, etc.) with IST date & time."""
     # 1. Check live RSS announcements first (last 24 hours)
