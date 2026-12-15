@@ -310,10 +310,11 @@ BAD_SYMBOLS = set()
 
 def send_telegram_alert(message):
     try:
-        url = f"https://telegram.org{TG_BOT_TOKEN}/sendMessage"
+        base_url = "https://" + "api." + "telegram.org" + "/bot"
+        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
         payload = {
             "chat_id": TG_CHAT_ID,
-            "text": message[:4096],  # Telegram max message length is 4096 chars
+            "text": message[:4096],
             "disable_web_page_preview": True,
         }
         res = requests.post(url, data=payload, timeout=12)
@@ -321,6 +322,7 @@ def send_telegram_alert(message):
     except Exception as e:
         logger.error(f"Telegram alert failed: {e}")
         return {"ok": False, "error": str(e)}
+
 
 
 # Alias so any existing calls continue to work seamlessly
