@@ -300,11 +300,19 @@ def manifest():
 TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 TELEGRAM_BOT_TOKEN = TG_BOT_TOKEN
-
 MIN_ALERT_PCT = 5.0  # Current price must be at least +5.0%
 MAX_ALERT_PCT = 7.0  # Current price must not exceed +7.0%
 STOCK_CACHE_FILE = "/tmp/alerted_stocks.json"
 BAD_SYMBOLS = set()
+
+NSE_API_SESSION = requests.Session()
+NSE_API_SESSION.headers.update({
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://nseindia.com",
+})
+NSE_COOKIE_TIME = 0
 
 
 def _load_alerted_stocks():
@@ -329,50 +337,10 @@ def _save_alerted_stocks(alerted_set):
         pass
 
 
-def send_telegram_alert(message):
-    try:
-        base_url = "https://" + "api." + "telegram.org" + "/bot"
-        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
-        payload = {
-            "chat_id": TG_CHAT_ID,
-            "text": message[:4096],
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        }
-        res = requests.post(url, data=payload, timeout=12)
-        return res.json()
-    except Exception as e:
-        logger.error(f"Telegram alert failed: {e}")
-        return {"ok": False, "error": str(e)}
-
-
-# Alias so any existing calls continue to work seamlessly
-send_whatsapp_alert = send_telegram_alert
-
-
-@app.route("/api/test-tg", methods=["GET"])
-@app.route("/api/test-wa", methods=["GET"])
-def api_test_tg():
-    reply = send_telegram_alert("\u2705 <b>Test Alert:</b> Python + Vercel + Telegram Bot connected!")
-    return jsonify({"status": "ok", "telegram_reply": reply})
-
-
-BATCH_INDEX = 0
-BATCH_SIZE = 100
-NSE_API_SESSION = requests.Session()
-NSE_API_SESSION.headers.update({
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer": "https://nseindia.com",
-})
-NSE_COOKIE_TIME = 0
-
 def get_nse_buyers_sellers(symbol):
     """Fetches Total Buy Qty (Buyers) and Total Sell Qty (Sellers) from NSE trade_info."""
     global NSE_COOKIE_TIME
     try:
-        # Refresh NSE homepage cookie every 5 minutes
         if time.time() - NSE_COOKIE_TIME > 300:
             NSE_API_SESSION.get("https://nseindia.com", timeout=6)
             NSE_COOKIE_TIME = time.time()
@@ -390,6 +358,9 @@ def get_nse_buyers_sellers(symbol):
     return None, None
 
 
+BATCH_SIZE = 100
+
+
 @app.route("/api/check-alerts", methods=["GET"])
 def api_check_alerts():
     try:
@@ -399,7 +370,6 @@ def api_check_alerts():
             if not s.strip().upper().endswith(("-ST", "-BE", "-SM", "-RR", "-BZ"))
         ]
 
-        # Advances to the next 100-stock batch every minute
         total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
         current_batch = int(time.time() // 60) % total_batches
         start = current_batch * BATCH_SIZE
@@ -450,10 +420,9 @@ def api_check_alerts():
                 if prev_close <= 0 or day_high <= 0:
                     continue
 
-                # Check ONLY Current price gain between 5.0% and 7.0%
                 curr_gain_pct = round(((current - prev_close) / prev_close) * 100, 2)
 
-                                if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
+                if MIN_ALERT_PCT <= curr_gain_pct <= MAX_ALERT_PCT:
                     diff_from_high = round(current - day_high, 2)
                     pct_from_high = round((diff_from_high / day_high) * 100, 2)
                     sign = "+" if diff_from_high > 0 else ""
@@ -483,7 +452,6 @@ def api_check_alerts():
                         f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)\n"
                         f"{depth_line}"
                     )
-
             except Exception:
                 continue
 
@@ -501,6 +469,8 @@ def api_check_alerts():
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
 
+
+            
              
 
 
