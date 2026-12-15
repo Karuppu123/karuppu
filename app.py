@@ -298,39 +298,141 @@ def manifest():
 # ==========================================
 # LIFETIME FREE TELEGRAM BOT CONFIGURATION
 # ==========================================
-TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-TELEGRAM_BOT_TOKEN = TG_BOT_TOKEN
+TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
+TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "YOUR_CHAT_ID_HERE")
 
 MIN_ALERT_PCT = 5.0
 MAX_ALERT_PCT = 7.0
-ALERTED_TODAY = {}
+STOCK_CACHE_FILE = "/tmp/alerted_stocks.json"
 BAD_SYMBOLS = set()
 
 
-def send_telegram_alert(message):
-    if not TELEGRAM_BOT_TOKEN or not TG_CHAT_ID:
-        app.logger.error("Telegram credentials missing")
-        return False
-
+def _load_alerted_stocks():
+    today_str = time.strftime("%Y-%m-%d")
     try:
-        base_url = "https://" + "api." + "telegram.org" + "/bot"
-        url = f"{base_url}{TELEGRAM_BOT_TOKEN}/sendMessage"
+        if os.path.exists(STOCK_CACHE_FILE):
+            with open(STOCK_CACHE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if data.get("date") == today_str:
+                    return set(data.get("symbols", []))
+    except Exception:
+        pass
+    return set()
 
+
+def _save_alerted_stocks(alerted_set):
+    today_str = time.strftime("%Y-%m-%d")
+    try:
+        with open(STOCK_CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"date": today_str, "symbols": list(alerted_set)}, f)
+    except Exception:
+        pass
+
+
+def send_telegram_alert(message):
+    try:
+        url = f"https://telegram.org{TG_BOT_TOKEN}/sendMessage"
         payload = {
             "chat_id": TG_CHAT_ID,
             "text": message[:4096],
             "disable_web_page_preview": True,
         }
-        response = requests.post(url, json=payload, timeout=10)
-        if response.status_code == 200:
-            return True
-        else:
-            app.logger.error(f"Telegram API error: {response.text}")
-            return False
+        res = requests.post(url, data=payload, timeout=12)
+        return res.json()
     except Exception as e:
-        app.logger.error(f"Telegram alert failed: {e}")
+        logger.error(f"Telegram alert failed: {e}")
         return {"ok": False, "error": str(e)}
+
+
+send_whatsapp_alert = send_telegram_alert
+
+
+@app.route("/api/test-tg", methods=["GET"])
+@app.route("/api/test-wa", methods=["GET"])
+def api_test_tg():
+    reply = send_telegram_alert("\u2705 Test Alert: Python + Vercel + Telegram Bot connected!")
+    return jsonify({"status": "ok", "telegram_reply": reply})
+
+
+BATCH_INDEX = 0
+BATCH_SIZE = 100
+
+
+@app.route("/api/check-alerts", methods=["GET"])
+def api_check_alerts():
+    try:
+        all_syms = [
+            s.strip().upper()
+            for s in ALERT_WATCHLIST
+            if not s.strip().upper().endswith(("-ST", "-BE", "-SM", "-RR", "-BZ"))
+        ]
+
+        total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
+        current_batch = int(time.time() // 60) % total_batches
+        start = current_batch * BATCH_SIZE
+        symbols = all_syms[start : start + BATCH_SIZE]
+
+        alerted_today = _load_alerted_stocks()
+        tickers = [f"{s}.NS" for s in symbols]
+        triggered = []
+        alert_lines = []
+
+        df = yf.download(
+            tickers,
+            period="5d",
+            interval="5m",
+            group_by="ticker",
+            threads=True,
+            progress=False,
+        )
+
+        for sym in symbols:
+            if sym in alerted_today:
+                continue
+
+            ticker = f"{sym}.NS"
+            try:
+                sub = df[ticker] if len(symbols) > 1 else df
+                sub = sub.dropna(subset=["Close"])
+                if sub.empty:
+                    continue
+
+                if sub.index.tz is None:
+                    sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
+                else:
+                    sub.index = sub.index.tz_convert("Asia/Kolkata")
+
+                dates = sorted(list(set(sub.index.date)))
+                if len(dates) < 2:
+                    continue
+
+                latest_day = sub[sub.index.date == dates[-1]]
+                prev_day = sub[sub.index.date == dates[-2]]
+
+                price = float(latest_day["Close"].iloc[-1])
+                prev = float(prev_day["Close"].iloc[-1])
+                pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
+
+                if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
+                    alerted_today.add(sym)
+                    triggered.append({"symbol": sym, "pct": pct, "price": round(price, 2)})
+                    alert_lines.append(f"- {sym}: +{pct}% (Rs.{round(price, 2)})")
+            except Exception:
+                continue
+
+        if alert_lines:
+            _save_alerted_stocks(alerted_today)
+            msg = "\U0001F6A8 NSE 5%-7% Gain Alerts:\n" + "\n".join(alert_lines)
+            send_telegram_alert(msg)
+
+        return jsonify({
+            "status": "ok",
+            "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
+            "checked": len(symbols),
+            "alerts_sent": triggered,
+        })
+    except Exception as err:
+        return jsonify({"status": "error", "details": str(err)}), 200
 
 
 # Alias so any existing calls continue to work seamlessly
