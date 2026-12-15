@@ -12,6 +12,7 @@ import yfinance as yf
 import json
 import urllib.parse
 import xml.etree.ElementTree as ET
+from datetime import timedelta
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from flask import Flask, render_template, jsonify, request, send_file, Response
@@ -356,13 +357,51 @@ def api_test_tg():
     reply = send_telegram_alert("\u2705 <b>Test Alert:</b> Python + Vercel + Telegram Bot connected!")
     return jsonify({"status": "ok", "telegram_reply": reply})
 
+def get_latest_stock_event(sym):
+    """Finds the latest corporate event/news (bonus, dividend, results, etc.) with IST date & time."""
+    # 1. Check live RSS announcements first (last 24 hours)
+    try:
+        events, _ = fetch_corporate_events_and_filings(symbol=sym, max_age_mins=1440)
+        if events:
+            top = events[0]
+            return True, f"{top['title']} ({top['mins_ago']}m ago)"
+    except Exception:
+        pass
 
+    # 2. Fallback to Google News RSS for recent bonus, dividend, quarterly results, orders, etc.
+    try:
+        query = urllib.parse.quote(f"{sym} NSE (bonus OR dividend OR results OR quarter OR order OR filing)")
+        rss_url = f"https://google.com{query}&hl=en-IN&gl=IN&ceid=IN:en"
+        res = requests.get(rss_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
+        if res.status_code == 200:
+            root = ET.fromstring(res.text)
+            items = root.findall("./channel/item")
+            parsed_items = []
+            for item in items[:10]:
+                title = (item.findtext("title") or "").strip()
+                pub_str = (item.findtext("pubDate") or "").strip()
+                if not title or not pub_str:
+                    continue
+                try:
+                    dt_utc = parsedate_to_datetime(pub_str)
+                    dt_ist = dt_utc.astimezone(timezone(timedelta(hours=5, minutes=30)))
+                    parsed_items.append((dt_ist, title))
+                except Exception:
+                    continue
 
+            if parsed_items:
+                parsed_items.sort(key=lambda x: x[0], reverse=True)
+                latest_dt, latest_title = parsed_items[0]
+                formatted_time = latest_dt.strftime("%d-%b-%Y %I:%M %p IST")
+                return True, f"{latest_title} [{formatted_time}]"
+    except Exception:
+        pass
 
+    return False, "No recent bonus/dividend/results found"
 
 
 def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from_high):
-    """Runs technical, volume, fundamental, and news checks before sending Telegram alert."""
+    """Runs technical, volume, fundamental, and corporate event checks with timestamp."""
     score = 0
     checks = []
 
@@ -404,7 +443,7 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
     except Exception:
         checks.append("\u26A0\uFE0F Vol N/A")
 
-    # 4. Fundamental Health Check (Profitable EPS & Market Cap > 500 Cr)
+    # 4. Fundamental Size Check (Market Cap >= 500 Cr)
     try:
         info = yf.Ticker(f"{sym}.NS").fast_info
         mcap_cr = round((info.get("marketCap") or 0) / 1e7, 1)
@@ -414,27 +453,24 @@ def analyze_stock_setup(sym, latest_day_df, hist_df, current, day_high, pct_from
         else:
             checks.append(f"\u26A0\uFE0F Small MCap (\u20b9{mcap_cr:,} Cr)")
     except Exception:
-        checks.append("\u26A0\uFE0F Fundamentals N/A")
+        checks.append("\u26A0\uFE0F MCap N/A")
 
-    # 5. News / Corporate Event Catalyst Check
-    try:
-        events, _ = fetch_corporate_events_and_filings(symbol=sym, max_age_mins=720)
-        if events:
-            score += 1
-            checks.append(f"\u2705 News Catalyst ({len(events)} found)")
-        else:
-            checks.append("\u2796 No Recent Filing/News")
-    except Exception:
-        checks.append("\u2796 News Check Skipped")
+    # 5. Corporate Event / Bonus / Dividend / Quarterly Results Check
+    has_event, event_summary = get_latest_stock_event(sym)
+    if has_event:
+        score += 1
+        checks.append("\u2705 Event/News Found")
+    else:
+        checks.append("\u2796 No Recent Event")
 
     if score >= 4:
-        verdict = "\U0001F7E2 <b>STRONG SETUP</b> (Score: " + f"{score}/5)"
+        verdict = f"\U0001F7E2 <b>STRONG SETUP</b> (Score: {score}/5)"
     elif score >= 2:
-        verdict = "\U0001F7E1 <b>MODERATE SETUP</b> (Score: " + f"{score}/5)"
+        verdict = f"\U0001F7E1 <b>MODERATE SETUP</b> (Score: {score}/5)"
     else:
-        verdict = "\U0001F534 <b>WEAK / RISKY SETUP</b> (Score: " + f"{score}/5)"
+        verdict = f"\U0001F534 <b>WEAK / RISKY SETUP</b> (Score: {score}/5)"
 
-    return verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct
+    return verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct, event_summary
 
 
 BATCH_INDEX = 0
@@ -507,7 +543,7 @@ def api_check_alerts():
                     pct_from_high = round((diff_from_high / day_high) * 100, 2)
                     sign = "+" if diff_from_high > 0 else ""
 
-                    verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct = analyze_stock_setup(
+                    verdict, score, checks, buy_vol, sell_vol, buy_pct, sell_pct, event_summary = analyze_stock_setup(
                         sym, latest_day, sub, current, day_high, pct_from_high
                     )
 
@@ -523,6 +559,7 @@ def api_check_alerts():
                         "pct_from_high": pct_from_high,
                         "buy_vol": buy_vol,
                         "sell_vol": sell_vol,
+                        "latest_event": event_summary,
                     })
 
                     checklist_str = " | ".join(checks)
@@ -532,7 +569,8 @@ def api_check_alerts():
                         f"  Today High: \u20b9{day_high} | Low: \u20b9{day_low}\n"
                         f"  High to Current: {sign}\u20b9{diff_from_high} ({sign}{pct_from_high}%)\n"
                         f"  Buy Vol: {buy_vol:,} ({buy_pct}%) | Sell Vol: {sell_vol:,} ({sell_pct}%)\n"
-                        f"  Checks: {checklist_str}"
+                        f"  Checks: {checklist_str}\n"
+                        f"  \U0001F4C5 <b>Latest Event:</b> {event_summary}"
                     )
             except Exception:
                 continue
@@ -550,6 +588,7 @@ def api_check_alerts():
         })
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
+
 
 
 @app.route("/api/check-news", methods=["GET"])
