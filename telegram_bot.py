@@ -180,7 +180,7 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
   sell_pct = 100 - buy_pct
 
   buy_hint = "🟢 HIGH" if buy_pct >= sell_pct else "🔴 LOW"
-  sell_hint = "🟢 HIGH" if buy_pct >= sell_pct else "🔴 LOW"
+  sell_hint = "🟢 HIGH" if sell_pct > buy_pct else "🔴 LOW"
 
   if buy_pct >= 60:
     score += 1
