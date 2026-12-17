@@ -24,6 +24,7 @@ ALL_SYMBOLS = []
 SYM_TIME = 0
 PRICE_CACHE = {}
 MIN_PRICE = 100.0
+MAX_PRICE = 1000.0
 
 EXCLUDED_SERIES = {"ST", "BE", "SM", "RR", "BZ", "IT", "GC"}
 EXCLUDED_SUFFIXES = ("-ST", "-BE", "-SM", "-RR", "-BZ")
@@ -110,8 +111,8 @@ def fetch_batch_prices(symbols):
           latest_day = sub[sub.index.date == dates[-1]]
 
           price = round(float(latest_day["Close"].iloc[-1]), 2)
-          if price < MIN_PRICE:
-            raise ValueError("Below ₹100 minimum")
+          if not (MIN_PRICE <= price <= MAX_PRICE):
+            raise ValueError("Outside ₹100–₹1,000 range")
 
           day_high = float(latest_day["High"].max())
           day_low = float(latest_day["Low"].min())
