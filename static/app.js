@@ -220,5 +220,18 @@ async function loadNewsPanel() {
     box.innerHTML = "Failed to load news: " + e.message;
   }
 }
+async function pollAlertsBatch() {
+  try {
+    const res = await fetch("/api/check-alerts");
+    const data = await res.json();
+    const bar = document.getElementById("alertFeedBar");
+    if (!bar) return;
+    const alertsText = (data.alerts_sent && data.alerts_sent.length > 0)
+      ? "🚨 Triggered: " + data.alerts_sent.map(a => `${a.symbol} (+${a.pct}% @ ₹${a.price})`).join(", ")
+      : "No 5%–7% movers in this batch";
+    bar.textContent = `Batch ${data.batch} • ${alertsText}`;
+  } catch (e) {}
+}
+
 
 init();
