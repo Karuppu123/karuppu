@@ -7,8 +7,8 @@ let sortCol = "pct";
 let sortAsc = false;
 let isFetching = false;
 let newsOpen = false;
-const MIN_REFRESH_SEC = 100;
-const AUTO_REFRESH_SEC = Math.max(MIN_REFRESH_SEC, 100);
+const MIN_REFRESH_SEC = 60;
+const AUTO_REFRESH_SEC = Math.max(MIN_REFRESH_SEC, 60);
 
 async function init() {
   const res = await fetch("/api/symbols");
