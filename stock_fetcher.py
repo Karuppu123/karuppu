@@ -28,7 +28,6 @@ MIN_PRICE = 100.0
 EXCLUDED_SERIES = {"ST", "BE", "SM", "RR", "BZ", "IT", "GC"}
 EXCLUDED_SUFFIXES = ("-ST", "-BE", "-SM", "-RR", "-BZ")
 
-
 def get_all_nse_symbols():
   global ALL_SYMBOLS, SYM_TIME
   if ALL_SYMBOLS and time.time() - SYM_TIME < 86400:
@@ -66,7 +65,6 @@ def get_all_nse_symbols():
   ]
   return ALL_SYMBOLS or sorted(list(set(clean_fallback)))
 
-
 def fetch_batch_prices(symbols):
   clean_syms = [
       s.strip().upper().replace(".NS", "") for s in symbols if s.strip()
@@ -87,15 +85,14 @@ def fetch_batch_prices(symbols):
   if to_fetch:
     tickers = [f"{s}.NS" for s in to_fetch]
     try:
-       df = yf.download(
-        tickers,
-        period="2d",
-        interval="1m",
-        group_by="ticker",
-        threads=True,
-        progress=False,
-          )
-        
+      df = yf.download(
+          tickers,
+          period="2d",
+          interval="1m",
+          group_by="ticker",
+          threads=True,
+          progress=False,
+      )
       for sym in to_fetch:
         ticker = f"{sym}.NS"
         try:
