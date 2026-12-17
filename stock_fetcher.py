@@ -87,14 +87,15 @@ def fetch_batch_prices(symbols):
   if to_fetch:
     tickers = [f"{s}.NS" for s in to_fetch]
     try:
-      df = yf.download(
-          tickers,
-          period="5d",
-          interval="5m",
-          group_by="ticker",
-          threads=True,
-          progress=False,
-      )
+       df = yf.download(
+        tickers,
+        period="2d",
+        interval="1m",
+        group_by="ticker",
+        threads=True,
+        progress=False,
+          )
+        
       for sym in to_fetch:
         ticker = f"{sym}.NS"
         try:
