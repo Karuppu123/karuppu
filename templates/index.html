@@ -127,14 +127,14 @@
   let sortCol = "pct";
   let sortAsc = false;
   let isFetching = false;
-  const AUTO_REFRESH_SEC = 100;
+  const AUTO_REFRESH_SEC = 10;
 
   async function init() {
     const res = await fetch("/api/symbols");
     allSymbols = await res.json();
     updateStatus();
     await loadAllStocks();
-    setInterval(loadAllStocks, AUTO_REFRESH_SEC * 1000);
+    setInterval(loadAllStocks, AUTO_REFRESH_SEC * 100);
   }
 
   function updateStatus() {
@@ -143,31 +143,45 @@
       `Loaded <span>${valid}</span> of ${allSymbols.length} NSE stocks • Auto-refresh every ${AUTO_REFRESH_SEC}s`;
   }
 
+    const AUTO_REFRESH_SEC = 10;
+
   async function loadAllStocks() {
     if (isFetching || allSymbols.length === 0) return;
     isFetching = true;
-    await fetchInBatches(allSymbols, 40);
+    await fetchInParallelBatches(allSymbols, 250, 3);
     isFetching = false;
   }
 
-  async function fetchInBatches(symbols, batchSize) {
+  async function fetchInParallelBatches(symbols, batchSize, concurrency) {
+    const batches = [];
     for (let i = 0; i < symbols.length; i += batchSize) {
-      const batch = symbols.slice(i, i + batchSize);
-      try {
-        const res = await fetch("/api/prices", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ symbols: batch })
-        });
-        const rows = await res.json();
-        rows.forEach(r => { stockData[r.symbol] = r; });
-        updateStatus();
-        renderTable();
-      } catch (e) {
-        console.error("Batch fetch failed:", e);
+      batches.push(symbols.slice(i, i + batchSize));
+    }
+
+    let index = 0;
+    async function worker() {
+      while (index < batches.length) {
+        const batch = batches[index++];
+        try {
+          const res = await fetch("/api/prices", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ symbols: batch })
+          });
+          const rows = await res.json();
+          rows.forEach(r => { stockData[r.symbol] = r; });
+          updateStatus();
+          renderTable();
+        } catch (e) {
+          console.error("Batch fetch failed:", e);
+        }
       }
     }
+
+    const workers = Array.from({ length: concurrency }, () => worker());
+    await Promise.all(workers);
   }
+
 
   const RANGE_BTNS = ["rng-all", "rng-100-200", "rng-200-300", "rng-300-400", "rng-400-500"];
 
