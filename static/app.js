@@ -108,7 +108,7 @@ function sortBy(col) {
   renderTable();
 }
 
-function getFilteredRows() {
+
 function getFilteredRows() {
   const q = document.getElementById("searchInput").value.trim().toUpperCase();
   return Object.values(stockData).filter(r => {
