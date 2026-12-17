@@ -23,6 +23,7 @@ SESSION.headers.update({
 ALL_SYMBOLS = []
 SYM_TIME = 0
 PRICE_CACHE = {}
+MIN_PRICE = 100.0
 
 EXCLUDED_SERIES = {"ST", "BE", "SM", "RR", "BZ", "IT", "GC"}
 EXCLUDED_SUFFIXES = ("-ST", "-BE", "-SM", "-RR", "-BZ")
@@ -78,7 +79,7 @@ def fetch_batch_prices(symbols):
   to_fetch = []
 
   for sym in clean_syms:
-    if sym in PRICE_CACHE and now - PRICE_CACHE[sym]["t"] < 20:
+    if sym in PRICE_CACHE and now - PRICE_CACHE[sym]["t"] < 8:
       results_map[sym] = PRICE_CACHE[sym]["d"]
     else:
       to_fetch.append(sym)
@@ -110,7 +111,10 @@ def fetch_batch_prices(symbols):
           dates = sorted(list(set(sub.index.date)))
           latest_day = sub[sub.index.date == dates[-1]]
 
-          price = float(latest_day["Close"].iloc[-1])
+          price = round(float(latest_day["Close"].iloc[-1]), 2)
+          if price < MIN_PRICE:
+            raise ValueError("Below ₹100 minimum")
+
           day_high = float(latest_day["High"].max())
           day_low = float(latest_day["Low"].min())
 
@@ -125,7 +129,7 @@ def fetch_batch_prices(symbols):
 
           row = {
               "symbol": sym,
-              "price": round(price, 2),
+              "price": price,
               "change": chg,
               "pct": pct,
               "day_high": round(day_high, 2),
