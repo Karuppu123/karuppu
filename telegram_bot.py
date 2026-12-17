@@ -31,6 +31,7 @@ HEADERS = {
     )
 }
 
+
 def _load_alerted_today():
   today_str = time.strftime("%Y-%m-%d")
   try:
@@ -43,6 +44,7 @@ def _load_alerted_today():
     pass
   return set()
 
+
 def _save_alerted_today(alerted_set):
   today_str = time.strftime("%Y-%m-%d")
   try:
@@ -50,6 +52,7 @@ def _save_alerted_today(alerted_set):
       json.dump({"date": today_str, "symbols": list(alerted_set)}, f)
   except Exception:
     pass
+
 
 def send_telegram_alert(message):
   if not TG_BOT_TOKEN or not TG_CHAT_ID:
@@ -66,12 +69,14 @@ def send_telegram_alert(message):
     }
     response = requests.post(url, json=payload, timeout=10)
     if response.status_code == 200:
+      logger.info("Telegram alert delivered successfully")
       return True
     logger.error(f"Telegram API error: {response.text}")
     return False
   except Exception as e:
     logger.error(f"Telegram alert failed: {e}")
     return False
+
 
 def _fetch_latest_company_event(sym):
   query = urllib.parse.quote(f'"{sym}" NSE stock when:7d')
@@ -114,7 +119,10 @@ def _fetch_latest_company_event(sym):
           )
   except Exception:
     pass
-  return f'<a href="{nse_url}">View {html.escape(sym)} Corporate Filings on NSE</a>'
+  return (
+      f'<a href="{nse_url}">View {html.escape(sym)} Corporate Filings on NSE</a>'
+  )
+
 
 def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
   score = 0
@@ -123,7 +131,9 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
 
   # 1. Near Today's High (within 1.5%)
   diff_rs = round(price - day_high, 2)
-  diff_pct = round(((price - day_high) / day_high) * 100, 2) if day_high else 0.0
+  diff_pct = (
+      round(((price - day_high) / day_high) * 100, 2) if day_high else 0.0
+  )
   if abs(diff_pct) <= 1.5:
     score += 1
     checks.append(f"    ✅ Near Day High ({diff_pct}%)")
@@ -139,7 +149,11 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
   # 2. Intraday VWAP Support
   typical = (latest_day["High"] + latest_day["Low"] + latest_day["Close"]) / 3.0
   tot_vol = float(latest_day["Volume"].sum())
-  vwap = round(float((typical * latest_day["Volume"]).sum() / tot_vol), 2) if tot_vol > 0 else price
+  vwap = (
+      round(float((typical * latest_day["Volume"]).sum() / tot_vol), 2)
+      if tot_vol > 0
+      else price
+  )
   if price >= vwap:
     score += 1
     checks.append(f"    ✅ Above VWAP (₹{vwap})")
@@ -152,15 +166,21 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
 
   green_vol = float(green_candles["Volume"].sum())
   red_vol = float(red_candles["Volume"].sum())
-  buy_val_cr = round(float((green_candles["Close"] * green_candles["Volume"]).sum()) / 1e7, 2)
-  sell_val_cr = round(float((red_candles["Close"] * red_candles["Volume"]).sum()) / 1e7, 2)
+  buy_val_cr = round(
+      float((green_candles["Close"] * green_candles["Volume"]).sum()) / 1e7, 2
+  )
+  sell_val_cr = round(
+      float((red_candles["Close"] * red_candles["Volume"]).sum()) / 1e7, 2
+  )
 
   combined_vol = green_vol + red_vol
-  buy_pct = int(round((green_vol / combined_vol) * 100)) if combined_vol > 0 else 50
+  buy_pct = (
+      int(round((green_vol / combined_vol) * 100)) if combined_vol > 0 else 50
+  )
   sell_pct = 100 - buy_pct
 
-  buy_hint = "🟢 HIGH" if buy_pct >= 60 else "🟢"
-  sell_hint = "🔴 HIGH" if sell_pct >= 40 else "🔴"
+  buy_hint = "🟢 HIGH" if buy_pct >= sell_pct else "🔴 LOW"
+  sell_hint = "🟢 HIGH" if buy_pct >= sell_pct else "🔴 LOW"
 
   if buy_pct >= 60:
     score += 1
@@ -169,7 +189,9 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
     checks.append(f"    ⚠️ Mixed Vol ({buy_pct}% Buy vs {sell_pct}% Sell)")
 
   # 4. Volume Breakout vs Prior Days Average
-  prev_vols = [float(sub[sub.index.date == d]["Volume"].sum()) for d in dates[:-1]]
+  prev_vols = [
+      float(sub[sub.index.date == d]["Volume"].sum()) for d in dates[:-1]
+  ]
   avg_prev_vol = (sum(prev_vols) / len(prev_vols)) if prev_vols else 0
   if avg_prev_vol > 0 and tot_vol >= 1.2 * avg_prev_vol:
     score += 1
@@ -239,19 +261,26 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
     verdict = f"🔴 WEAK / RISKY CHART FIT (Score: {score}/8)"
 
   prev_close = float(sub[sub.index.date == dates[-2]]["Close"].iloc[-1])
-  pct_today = round(((price - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
+  pct_today = (
+      round(((price - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
+  )
 
   block = (
       f"• <b>{sym}</b> (+{pct_today}% today) | Current: ₹{price}\n"
       f"  Chart Fit: {verdict}\n"
-      f"  {high_hint} Today High: ₹{day_high} | {low_hint} Today Low: ₹{day_low}\n"
+      f"  {high_hint} Today High: ₹{day_high} | {low_hint} Today Low:"
+      f" ₹{day_low}\n"
       f"  High to Current: ₹{diff_rs} ({diff_pct}%)\n"
-      f"  {buy_hint} Buy Vol: {int(green_vol):,} ({buy_pct}%) | Val: ₹{buy_val_cr} Cr\n"
-      f"  {sell_hint} Sell Vol: {int(red_vol):,} ({sell_pct}%) | Val: ₹{sell_val_cr} Cr\n"
-      f"  Chart Analysis:\n" + "\n".join(checks) +
-      f"\n  📅 Latest Event: {event_str}"
+      f"  {buy_hint} Buy Vol: {int(green_vol):,} ({buy_pct}%) | Val:"
+      f" ₹{buy_val_cr} Cr\n"
+      f"  {sell_hint} Sell Vol: {int(red_vol):,} ({sell_pct}%) | Val:"
+      f" ₹{sell_val_cr} Cr\n"
+      "  Chart Analysis:\n"
+      + "\n".join(checks)
+      + f"\n  📅 Latest Event: {event_str}"
   )
   return block
+
 
 def run_price_gain_scanner():
   all_syms = get_all_nse_symbols()
@@ -267,8 +296,8 @@ def run_price_gain_scanner():
 
   df = yf.download(
       tickers,
-      period="5d",
-      interval="5m",
+      period="2d",
+      interval="1m",
       group_by="ticker",
       threads=True,
       progress=False,
@@ -295,7 +324,6 @@ def run_price_gain_scanner():
         continue
 
       latest_day = sub[sub.index.date == dates[-1]]
-
       prev_day = sub[sub.index.date == dates[-2]]
 
       price = round(float(latest_day["Close"].iloc[-1]), 2)
@@ -308,7 +336,9 @@ def run_price_gain_scanner():
       if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
         day_high = round(float(latest_day["High"].max()), 2)
         day_low = round(float(latest_day["Low"].min()), 2)
-        block = _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low)
+        block = _analyze_chart_8_points(
+            sym, sub, dates, price, day_high, day_low
+        )
         alerted_today.add(sym)
         triggered.append({"symbol": sym, "pct": pct, "price": price})
         alert_blocks.append(block)
