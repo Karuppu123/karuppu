@@ -7,8 +7,8 @@ let sortCol = "pct";
 let sortAsc = false;
 let isFetching = false;
 let newsOpen = false;
-const MIN_REFRESH_SEC = 10;
-const AUTO_REFRESH_SEC = Math.max(MIN_REFRESH_SEC, 10);
+const MIN_REFRESH_SEC = 100;
+const AUTO_REFRESH_SEC = Math.max(MIN_REFRESH_SEC, 100);
 
 async function init() {
   const res = await fetch("/api/symbols");
@@ -16,15 +16,16 @@ async function init() {
   updateStatus();
   await loadAllStocks();
   setInterval(loadAllStocks, AUTO_REFRESH_SEC * 1000);
-}
 
+  pollAlertsBatch();
+  setInterval(pollAlertsBatch, 60000);
+}
 
 function updateStatus() {
-  const valid = Object.values(stockData).filter(r => r.price !== "N/A" && r.price >= 100).length;
+  const valid = Object.values(stockData).filter(r => r.price !== "N/A" && r.price >= 100 && r.price <= 1000).length;
   document.getElementById("statusText").innerHTML =
-    `Loaded <span>${valid}</span> NSE stocks (₹100+) • Auto-refresh every ${AUTO_REFRESH_SEC}s`;
+    `Loaded <span>${valid}</span> NSE stocks (₹100–₹1,000) • Auto-refresh every ${AUTO_REFRESH_SEC}s`;
 }
-
 
 async function loadAllStocks() {
   if (isFetching || allSymbols.length === 0) return;
@@ -32,7 +33,6 @@ async function loadAllStocks() {
   await fetchInParallelBatches(allSymbols, 250, 3);
   isFetching = false;
 }
-
 
 async function fetchInParallelBatches(symbols, batchSize, concurrency) {
   const batches = [];
@@ -108,11 +108,10 @@ function sortBy(col) {
   renderTable();
 }
 
-
 function getFilteredRows() {
   const q = document.getElementById("searchInput").value.trim().toUpperCase();
   return Object.values(stockData).filter(r => {
-    if (r.price === "N/A" || r.price < 100) return false;
+    if (r.price === "N/A" || r.price < 100 || r.price > 1000) return false;
     if (q && !r.symbol.includes(q)) return false;
     if (minRange !== null && r.price < minRange) return false;
     if (maxRange !== null && r.price > maxRange) return false;
@@ -126,7 +125,6 @@ function getFilteredRows() {
     return sortAsc ? valA - valB : valB - valA;
   });
 }
-
 
 function renderTable() {
   const rows = getFilteredRows();
@@ -220,6 +218,7 @@ async function loadNewsPanel() {
     box.innerHTML = "Failed to load news: " + e.message;
   }
 }
+
 async function pollAlertsBatch() {
   try {
     const res = await fetch("/api/check-alerts");
@@ -232,6 +231,5 @@ async function pollAlertsBatch() {
     bar.textContent = `Batch ${data.batch} • ${alertsText}`;
   } catch (e) {}
 }
-
 
 init();
