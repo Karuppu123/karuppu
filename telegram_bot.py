@@ -459,7 +459,7 @@ def run_price_gain_scanner():
             prev = float(prev_day["Close"].iloc[-1])
             pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
-      if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
+            if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
                 day_high = round(float(latest_day["High"].max()), 2)
                 day_low = round(float(latest_day["Low"].min()), 2)
                 res = _analyze_chart_10_points(
@@ -481,9 +481,8 @@ def run_price_gain_scanner():
                     alert_blocks.append((score, pct, block))
         except Exception:
             continue
-            
-     if alert_blocks:
-        # Highest score (10/10) first, then highest % gain
+
+    if alert_blocks:
         alert_blocks.sort(key=lambda x: (x[0], x[1]), reverse=True)
         triggered.sort(key=lambda x: (x["score"], x["pct"]), reverse=True)
         _save_alerted_today(alerted_today)
