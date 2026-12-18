@@ -459,10 +459,10 @@ def run_price_gain_scanner():
             prev = float(prev_day["Close"].iloc[-1])
             pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
 
-            if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
+      if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
                 day_high = round(float(latest_day["High"].max()), 2)
                 day_low = round(float(latest_day["Low"].min()), 2)
-                block = _analyze_chart_10_points(
+                res = _analyze_chart_10_points(
                     sym,
                     sub,
                     dates,
@@ -472,20 +472,36 @@ def run_price_gain_scanner():
                     nifty_healthy,
                     is_opening_window,
                 )
-                if block:
+                if res:
+                    score, block = res
                     alerted_today.add(sym)
-                    triggered.append({"symbol": sym, "pct": pct, "price": price})
-                    alert_blocks.append(block)
+                    triggered.append(
+                        {"symbol": sym, "score": score, "pct": pct, "price": price}
+                    )
+                    alert_blocks.append((score, pct, block))
         except Exception:
             continue
-
-    if alert_blocks:
+            
+     if alert_blocks:
+        # Highest score (10/10) first, then highest % gain
+        alert_blocks.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        triggered.sort(key=lambda x: (x["score"], x["pct"]), reverse=True)
         _save_alerted_today(alerted_today)
+
         header = (
-            f"🎯 <b>NSE 2.5%–4.5% Early Breakout Alerts (₹100–₹1,000)</b>\n"
+            f"🎯 <b>NSE 2.5%–4.5% Early Breakout Alerts ({len(alert_blocks)} Stocks)</b>\n"
             f"{nifty_banner}\n\n"
         )
-        send_telegram_alert(header + "\n\n".join(alert_blocks))
+        current_msg = header
+        for _, _, block in alert_blocks:
+            if len(current_msg) + len(block) + 2 > 3000:
+                send_telegram_alert(current_msg.strip())
+                time.sleep(0.4)
+                current_msg = block + "\n\n"
+            else:
+                current_msg += block + "\n\n"
+        if current_msg.strip():
+            send_telegram_alert(current_msg.strip())
 
     return {
         "status": "ok",
@@ -493,4 +509,4 @@ def run_price_gain_scanner():
         "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
         "checked": len(symbols),
         "alerts_sent": triggered,
-        }
+}
