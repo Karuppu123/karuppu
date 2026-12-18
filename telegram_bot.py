@@ -549,7 +549,6 @@ def run_price_gain_scanner():
                     alert_blocks.append((score, pct, block))
         except Exception:
             continue
-
     if alert_blocks:
         alert_blocks.sort(key=lambda x: (x[0], x[1]), reverse=True)
         triggered.sort(key=lambda x: (x["score"], x["pct"]), reverse=True)
@@ -568,14 +567,15 @@ def run_price_gain_scanner():
                 current_msg = block + "\n\n"
             else:
                 current_msg += block + "\n\n"
-if current_msg.strip():
-send_telegram_alert(current_msg.strip())
-return {
-"status": "ok",
-"time_ist": now_ist.strftime("%H:%M:%S"),
-"nifty": nifty_banner,
-"batch": f"{current_batch + 1} of {total_batches}",
-"range": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
-"new_alerts_sent": triggered,
-"total_alerted_today": len(alerted_list),
-}
+        if current_msg.strip():
+            send_telegram_alert(current_msg.strip())
+
+    return {
+        "status": "ok",
+        "time_ist": now_ist.strftime("%H:%M:%S"),
+        "nifty": nifty_banner,
+        "batch": f"{current_batch + 1} of {total_batches}",
+        "range": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
+        "new_alerts_sent": triggered,
+        "total_alerted_today": len(alerted_list),
+    }
