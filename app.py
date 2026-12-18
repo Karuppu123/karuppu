@@ -5,6 +5,8 @@ from logger_config import LOG_BUFFER, get_logger
 from nse_alerts import build_news_and_filings_alert
 from stock_fetcher import fetch_batch_prices, get_all_nse_symbols
 from telegram_bot import run_price_gain_scanner, send_telegram_alert
+from telegram_bot import _load_alerted_today, run_price_gain_scanner, send_telegram_alert
+
 
 logger = get_logger(__name__)
 app = Flask(__name__)
@@ -102,6 +104,16 @@ def api_check_news():
         })
     except Exception as err:
         return jsonify({"status": "error", "details": str(err)}), 200
+        @app.route("/api/alerted-today", methods=["GET"])
+def alerted_today_route():
+    symbols = sorted(list(_load_alerted_today()))
+    return jsonify({
+        "status": "ok",
+        "date_ist": datetime.now(IST).strftime("%Y-%m-%d"),
+        "count": len(symbols),
+        "symbols": symbols,
+    })
+    
 
 
 if __name__ == "__main__":
