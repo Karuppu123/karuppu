@@ -293,7 +293,7 @@ def _fetch_latest_company_event(sym):
                     target_url = raw_link if raw_link.startswith("http") else nse_url
                     safe_link = html.escape(target_url, quote=True)
                     linked = f'<a href="{safe_link}">{safe_title}</a>'
-                                        formatted = (
+                    formatted = (
                         f'{linked} [{ts_ist}] • <a href="{nse_url}">NSE Quote</a>'
                         if ts_ist
                         else f'{linked} • <a href="{nse_url}">NSE Quote</a>'
