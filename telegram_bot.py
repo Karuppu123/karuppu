@@ -1,9 +1,7 @@
 from datetime import datetime, time as dt_time, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import html
-import json
 import os
-import re
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -33,7 +31,6 @@ MAX_52W_HIGH_DIST_PCT = 12.0
 MIN_SCORE_TO_ALERT = 7
 
 BATCH_SIZE = 400
-ALERT_CACHE_FILE = "/tmp/alerted_stocks.json"
 
 HEADERS = {
     "User-Agent": (
@@ -57,108 +54,72 @@ def _tg_api(method, payload=None):
     return None
 
 
-def _load_scanner_state():
-    """Loads today's stored stocks (n count) and the exact next batch index."""
+def _get_alerted_from_telegram():
+    """Reads today's already-alerted stocks from the pinned Telegram message (zero disk storage)."""
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
-    state = {"date": today_str, "next_batch": 0, "symbols": []}
-    symbols_set = set()
-    next_batch = 0
+    symbols = []
+    seen = set()
 
-    try:
-        if os.path.exists(ALERT_CACHE_FILE):
-            with open(ALERT_CACHE_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if data.get("date") == today_str:
-                    symbols_set.update(data.get("symbols", []))
-                    next_batch = int(data.get("next_batch", 0))
-    except Exception:
-        pass
-
-    try:
+    chat_info = None
+    for _ in range(2):
         chat_info = _tg_api("getChat", {"chat_id": TG_CHAT_ID})
-        pinned = (chat_info or {}).get("pinned_message") or {}
-        pinned_text = pinned.get("text") or ""
-        if f"SCAN_STATE_{today_str}" in pinned_text:
-            batch_match = re.search(r"NEXT_BATCH:\s*(\d+)", pinned_text)
-            if batch_match:
-                next_batch = max(next_batch, int(batch_match.group(1)))
+        if chat_info is not None:
+            break
+        time.sleep(0.3)
 
-            if "FOUND:" in pinned_text:
-                raw_list = pinned_text.split("FOUND:", 1)[1].strip()
-                for tok in re.split(r"[,\s]+", raw_list):
-                    clean = tok.strip().upper()
-                    if clean and re.match(r"^[A-Z0-9&-]+$", clean):
-                        symbols_set.add(clean)
-    except Exception:
-        pass
+    if chat_info is None:
+        return None, None
 
-    state["symbols"] = sorted(list(symbols_set))
-    state["next_batch"] = next_batch
-    return state
+    pinned = chat_info.get("pinned_message") or {}
+    pinned_text = pinned.get("text") or ""
+    pinned_id = pinned.get("message_id") if "ALERTED_" in pinned_text else None
+
+    if f"ALERTED_{today_str}:" in pinned_text:
+        raw_list = pinned_text.split(f"ALERTED_{today_str}:", 1)[1].strip()
+        if raw_list and raw_list != "None":
+            for tok in raw_list.split(","):
+                clean = tok.strip().upper()
+                if clean and clean not in seen:
+                    seen.add(clean)
+                    symbols.append(clean)
+
+    return symbols, pinned_id
 
 
-def _save_scanner_state(symbols_list, next_batch, total_batches):
-    """Saves accumulated stocks + next sequential batch pointer to JSON and Pinned Telegram."""
+def _sync_alerted_to_telegram(symbols_list, pinned_id=None):
+    """Updates the single pinned Telegram message in-place with all stocks alerted today."""
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
     ordered_syms = list(dict.fromkeys(symbols_list))
+    joined = ", ".join(ordered_syms) if ordered_syms else "None"
+    tracker_text = f"📋 ALERTED_{today_str}: {joined}"
 
-    payload = {
-        "date": today_str,
-        "next_batch": next_batch,
-        "total_batches": total_batches,
-        "total_found": len(ordered_syms),
-        "symbols": ordered_syms,
-    }
-
-    try:
-        with open(ALERT_CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-    except Exception:
-        pass
-
-    found_str = ", ".join(ordered_syms) if ordered_syms else "None yet"
-    tracker_text = (
-        f"📋 SCAN_STATE_{today_str}\n"
-        f"NEXT_BATCH: {next_batch} (of {total_batches})\n"
-        f"TOTAL_FOUND: {len(ordered_syms)}\n"
-        f"FOUND: {found_str}"
-    )
-
-    try:
-        chat_info = _tg_api("getChat", {"chat_id": TG_CHAT_ID})
-        pinned = (chat_info or {}).get("pinned_message") or {}
-        pinned_id = pinned.get("message_id")
-        pinned_text = pinned.get("text") or ""
-
-        if pinned_id and "SCAN_STATE_" in pinned_text:
+    if pinned_id:
+        _tg_api(
+            "editMessageText",
+            {
+                "chat_id": TG_CHAT_ID,
+                "message_id": pinned_id,
+                "text": tracker_text[:4096],
+            },
+        )
+    else:
+        sent = _tg_api(
+            "sendMessage",
+            {
+                "chat_id": TG_CHAT_ID,
+                "text": tracker_text[:4096],
+                "disable_notification": True,
+            },
+        )
+        if sent and sent.get("message_id"):
             _tg_api(
-                "editMessageText",
+                "pinChatMessage",
                 {
                     "chat_id": TG_CHAT_ID,
-                    "message_id": pinned_id,
-                    "text": tracker_text[:4096],
-                },
-            )
-        else:
-            sent = _tg_api(
-                "sendMessage",
-                {
-                    "chat_id": TG_CHAT_ID,
-                    "text": tracker_text[:4096],
+                    "message_id": sent["message_id"],
                     "disable_notification": True,
                 },
             )
-            if sent and sent.get("message_id"):
-                _tg_api(
-                    "pinChatMessage",
-                    {
-                        "chat_id": TG_CHAT_ID,
-                        "message_id": sent["message_id"],
-                        "disable_notification": True,
-                    },
-                )
-    except Exception as e:
-        logger.error(f"Failed to sync pinned tracker: {e}")
 
 
 def send_telegram_alert(message):
@@ -199,9 +160,10 @@ def _get_nifty_regime():
 def _get_nse_listing_summary(tkr, current_price):
     try:
         max_hist = tkr.history(period="max", interval="1mo")
-        if not max_hist.empty:
-            first_row = max_hist.iloc[0]
-            list_date = max_hist.index[0].strftime("%b %Y")
+        valid_hist = max_hist[(max_hist["Open"] > 0) | (max_hist["Close"] > 0)]
+        if not valid_hist.empty:
+            first_row = valid_hist.iloc[0]
+            list_date = valid_hist.index[0].strftime("%b %Y")
             init_price = (
                 float(first_row["Open"])
                 if first_row["Open"] > 0
@@ -210,7 +172,7 @@ def _get_nse_listing_summary(tkr, current_price):
             init_price = round(init_price, 2)
 
             all_time_top = round(
-                max(float(max_hist["High"].max()), float(current_price)), 2
+                max(float(valid_hist["High"].max()), float(current_price)), 2
             )
             rise_pct = (
                 round(((all_time_top - init_price) / init_price) * 100, 1)
@@ -346,7 +308,7 @@ def _analyze_chart_10_points(
     else:
         checks.append(f"    ⚠️ Below VWAP (₹{vwap})")
 
-    # 3. Buy vs. Sell Volume & Minimum ₹1 Cr Turnover (Hard gate if Buy < 55%)
+    # 3. Buy vs. Sell Volume & Minimum ₹1 Cr Turnover
     green_candles = latest_day[latest_day["Close"] >= latest_day["Open"]]
     red_candles = latest_day[latest_day["Close"] < latest_day["Open"]]
 
@@ -392,7 +354,6 @@ def _analyze_chart_10_points(
     else:
         checks.append(f"    ⚠️ Low/Opening Vol ({rvol}x Avg | Need {req_rvol}x)")
 
-    # Fetch Daily History & Info for Points 5, 6, 7, 8, 9
     tkr = yf.Ticker(f"{sym}.NS")
     hist = tkr.history(period="1y", interval="1d")
     closes = hist["Close"].dropna() if not hist.empty else None
@@ -409,7 +370,7 @@ def _analyze_chart_10_points(
     else:
         checks.append("    ⚠️ DMA Data Limited")
 
-    # 6. 14-Day Wilder RSI Momentum (52–72 ideal; blocks >72 overbought)
+    # 6. 14-Day Wilder RSI Momentum
     if closes is not None and len(closes) >= 15:
         rsi = _calc_wilder_rsi(closes, 14)
         if MIN_RSI <= rsi <= MAX_RSI:
@@ -434,7 +395,7 @@ def _analyze_chart_10_points(
     else:
         checks.append(f"    ⚠️ Small MCap (₹{mcap_cr:,.1f} Cr)")
 
-    # 8. 52-Week High Proximity (Within 12% of 52W High)
+    # 8. 52-Week High Proximity
     if not hist.empty and "High" in hist:
         high_52w = float(hist["High"].max())
         dist_52w = (
@@ -504,15 +465,21 @@ def run_price_gain_scanner():
     all_syms = get_all_nse_symbols()
     total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
 
-    state = _load_scanner_state()
-    current_batch = state["next_batch"] % total_batches
-    stored_symbols = list(state["symbols"])
-    already_alerted = set(stored_symbols)
+    # Advance 1 batch every 1 minute (400 stocks per minute, full market in ~7 mins)
+    now_ist = datetime.now(IST)
+    current_batch = now_ist.minute % total_batches
 
     start = current_batch * BATCH_SIZE
     symbols = all_syms[start : start + BATCH_SIZE]
 
-    now_ist = datetime.now(IST)
+    alerted_list, pinned_id = _get_alerted_from_telegram()
+    if alerted_list is None:
+        return {
+            "status": "skipped",
+            "reason": "Telegram API unreachable; skipped to prevent duplicate alerts.",
+        }
+
+    already_alerted = set(alerted_list)
     is_opening_window = dt_time(9, 15) <= now_ist.time() < dt_time(9, 30)
     nifty_healthy, nifty_banner = _get_nifty_regime()
 
@@ -575,7 +542,7 @@ def run_price_gain_scanner():
                 if res:
                     score, block = res
                     already_alerted.add(sym)
-                    stored_symbols.append(sym)
+                    alerted_list.append(sym)
                     triggered.append(
                         {"symbol": sym, "score": score, "pct": pct, "price": price}
                     )
@@ -583,16 +550,14 @@ def run_price_gain_scanner():
         except Exception:
             continue
 
-    next_batch = (current_batch + 1) % total_batches
-    _save_scanner_state(stored_symbols, next_batch, total_batches)
-
     if alert_blocks:
         alert_blocks.sort(key=lambda x: (x[0], x[1]), reverse=True)
         triggered.sort(key=lambda x: (x["score"], x["pct"]), reverse=True)
+        _sync_alerted_to_telegram(alerted_list, pinned_id=pinned_id)
 
         header = (
-            f"🎯 <b>Batch {current_batch + 1}/{total_batches} Alerts "
-            f"(+{len(alert_blocks)} New | Total Stored Today: {len(stored_symbols)})</b>\n"
+            f"🎯 <b>Batch {current_batch + 1}/{total_batches} Live Alerts "
+            f"(+{len(alert_blocks)} New | Total Today: {len(alerted_list)})</b>\n"
             f"{nifty_banner}\n\n"
         )
         current_msg = header
@@ -603,16 +568,14 @@ def run_price_gain_scanner():
                 current_msg = block + "\n\n"
             else:
                 current_msg += block + "\n\n"
-        if current_msg.strip():
-            send_telegram_alert(current_msg.strip())
-
-    return {
-        "status": "ok",
-        "nifty": nifty_banner,
-        "scanned_batch": f"{current_batch + 1} of {total_batches}",
-        "next_batch": f"{next_batch + 1} of {total_batches}",
-        "range": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
-        "new_alerts_in_batch": triggered,
-        "total_stored_today": len(stored_symbols),
-        "all_stored_symbols": stored_symbols,
-    }
+if current_msg.strip():
+send_telegram_alert(current_msg.strip())
+return {
+"status": "ok",
+"time_ist": now_ist.strftime("%H:%M:%S"),
+"nifty": nifty_banner,
+"batch": f"{current_batch + 1} of {total_batches}",
+"range": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
+"new_alerts_sent": triggered,
+"total_alerted_today": len(alerted_list),
+}
