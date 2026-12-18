@@ -57,16 +57,20 @@ def _tg_api(method, payload=None):
     return None
 
 
-def _load_alerted_today():
+def _load_scanner_state():
+    """Loads today's stored stocks (n count) and the exact next batch index."""
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
-    symbols = set()
+    state = {"date": today_str, "next_batch": 0, "symbols": []}
+    symbols_set = set()
+    next_batch = 0
 
     try:
         if os.path.exists(ALERT_CACHE_FILE):
-            with open(ALERT_CACHE_FILE, "r") as f:
+            with open(ALERT_CACHE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if data.get("date") == today_str:
-                    symbols.update(data.get("symbols", []))
+                    symbols_set.update(data.get("symbols", []))
+                    next_batch = int(data.get("next_batch", 0))
     except Exception:
         pass
 
@@ -74,38 +78,59 @@ def _load_alerted_today():
         chat_info = _tg_api("getChat", {"chat_id": TG_CHAT_ID})
         pinned = (chat_info or {}).get("pinned_message") or {}
         pinned_text = pinned.get("text") or ""
-        if f"ALERT_LOG_{today_str}:" in pinned_text:
-            raw_list = pinned_text.split(f"ALERT_LOG_{today_str}:", 1)[1].strip()
-            for tok in re.split(r"[,\s]+", raw_list):
-                clean = tok.strip().upper()
-                if clean.isalnum():
-                    symbols.add(clean)
+        if f"SCAN_STATE_{today_str}" in pinned_text:
+            batch_match = re.search(r"NEXT_BATCH:\s*(\d+)", pinned_text)
+            if batch_match:
+                next_batch = max(next_batch, int(batch_match.group(1)))
+
+            if "FOUND:" in pinned_text:
+                raw_list = pinned_text.split("FOUND:", 1)[1].strip()
+                for tok in re.split(r"[,\s]+", raw_list):
+                    clean = tok.strip().upper()
+                    if clean and re.match(r"^[A-Z0-9&-]+$", clean):
+                        symbols_set.add(clean)
     except Exception:
         pass
 
-    return symbols
+    state["symbols"] = sorted(list(symbols_set))
+    state["next_batch"] = next_batch
+    return state
 
 
-def _save_alerted_today(alerted_set):
+def _save_scanner_state(symbols_list, next_batch, total_batches):
+    """Saves accumulated stocks + next sequential batch pointer to JSON and Pinned Telegram."""
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
-    sorted_syms = sorted(list(alerted_set))
+    ordered_syms = list(dict.fromkeys(symbols_list))
+
+    payload = {
+        "date": today_str,
+        "next_batch": next_batch,
+        "total_batches": total_batches,
+        "total_found": len(ordered_syms),
+        "symbols": ordered_syms,
+    }
 
     try:
-        with open(ALERT_CACHE_FILE, "w") as f:
-            json.dump({"date": today_str, "symbols": sorted_syms}, f)
+        with open(ALERT_CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
     except Exception:
         pass
 
-    if not sorted_syms:
-        return
-    tracker_text = f"📋 ALERT_LOG_{today_str}: {', '.join(sorted_syms)}"
+    found_str = ", ".join(ordered_syms) if ordered_syms else "None yet"
+    tracker_text = (
+        f"📋 SCAN_STATE_{today_str}\n"
+        f"NEXT_BATCH: {next_batch} (of {total_batches})\n"
+        f"TOTAL_FOUND: {len(ordered_syms)}\n"
+        f"FOUND: {found_str}"
+    )
+
     try:
         chat_info = _tg_api("getChat", {"chat_id": TG_CHAT_ID})
         pinned = (chat_info or {}).get("pinned_message") or {}
         pinned_id = pinned.get("message_id")
         pinned_text = pinned.get("text") or ""
 
-        if pinned_id and "ALERT_LOG_" in pinned_text:
+        if pinned_id and "SCAN_STATE_" in pinned_text:
             _tg_api(
                 "editMessageText",
                 {
@@ -473,10 +498,17 @@ def _analyze_chart_10_points(
         + f"\n  📅 Latest Event: {event_str}"
     )
     return score, block
+
+
 def run_price_gain_scanner():
     all_syms = get_all_nse_symbols()
     total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
-    current_batch = int(time.time() // 60) % total_batches
+
+    state = _load_scanner_state()
+    current_batch = state["next_batch"] % total_batches
+    stored_symbols = list(state["symbols"])
+    already_alerted = set(stored_symbols)
+
     start = current_batch * BATCH_SIZE
     symbols = all_syms[start : start + BATCH_SIZE]
 
@@ -484,7 +516,6 @@ def run_price_gain_scanner():
     is_opening_window = dt_time(9, 15) <= now_ist.time() < dt_time(9, 30)
     nifty_healthy, nifty_banner = _get_nifty_regime()
 
-    alerted_today = _load_alerted_today()
     tickers = [f"{s}.NS" for s in symbols]
     triggered = []
     alert_blocks = []
@@ -499,7 +530,7 @@ def run_price_gain_scanner():
     )
 
     for sym in symbols:
-        if sym in alerted_today:
+        if sym in already_alerted:
             continue
 
         ticker = f"{sym}.NS"
@@ -543,7 +574,8 @@ def run_price_gain_scanner():
                 )
                 if res:
                     score, block = res
-                    alerted_today.add(sym)
+                    already_alerted.add(sym)
+                    stored_symbols.append(sym)
                     triggered.append(
                         {"symbol": sym, "score": score, "pct": pct, "price": price}
                     )
@@ -551,13 +583,16 @@ def run_price_gain_scanner():
         except Exception:
             continue
 
+    next_batch = (current_batch + 1) % total_batches
+    _save_scanner_state(stored_symbols, next_batch, total_batches)
+
     if alert_blocks:
         alert_blocks.sort(key=lambda x: (x[0], x[1]), reverse=True)
         triggered.sort(key=lambda x: (x["score"], x["pct"]), reverse=True)
-        _save_alerted_today(alerted_today)
 
         header = (
-            f"🎯 <b>NSE 2.5%–4.5% Early Breakout Alerts ({len(alert_blocks)} Stocks)</b>\n"
+            f"🎯 <b>Batch {current_batch + 1}/{total_batches} Alerts "
+            f"(+{len(alert_blocks)} New | Total Stored Today: {len(stored_symbols)})</b>\n"
             f"{nifty_banner}\n\n"
         )
         current_msg = header
@@ -574,13 +609,10 @@ def run_price_gain_scanner():
     return {
         "status": "ok",
         "nifty": nifty_banner,
-        "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
-        "checked": len(symbols),
-        "alerts_sent": triggered,
+        "scanned_batch": f"{current_batch + 1} of {total_batches}",
+        "next_batch": f"{next_batch + 1} of {total_batches}",
+        "range": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
+        "new_alerts_in_batch": triggered,
+        "total_stored_today": len(stored_symbols),
+        "all_stored_symbols": stored_symbols,
     }
-
-
-
-
-            
-                
