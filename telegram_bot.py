@@ -533,7 +533,35 @@ def _flush_queue_to_telegram(queued_items, nifty_banner):
     _clear_pending_json()
     return messages_sent
 
-def run_price_gain_scanner():
+
+                    _analyze_chart_10_points,
+                    sym,
+                    sub,
+                    dates,
+                    price,
+                    day_high,
+                    day_low,
+                    nifty_healthy,
+                    is_opening_window,
+                ): (sym, pct, price)
+                for (sym, sub, dates, price, pct, day_high, day_low) in candidates
+            }
+            for fut in as_completed(future_map):
+                sym, pct, price = future_map[fut]
+                try:
+                    block = fut.result()
+                    if block:
+                        alerted_today.add(sym)
+                        matched_items.append({
+                            "symbol": sym,
+                            "pct": pct,
+                            "price": price,
+                            "block": block,
+                        })
+                except Exception:
+                    continue
+
+    def run_price_gain_scanner():
     all_syms = get_all_nse_symbols()
     total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
     current_batch = int(time.time() // 60) % total_batches
@@ -564,7 +592,7 @@ def run_price_gain_scanner():
         try:
             sub = df[ticker] if len(symbols) > 1 else df
             sub = sub.dropna(subset=["Close"])
-                        if sub.empty:
+            if sub.empty:
                 continue
 
             if sub.index.tz is None:
@@ -644,5 +672,6 @@ def run_price_gain_scanner():
             for x in matched_items
         ],
     }
+
 
 
