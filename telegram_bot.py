@@ -31,6 +31,7 @@ MAX_52W_HIGH_DIST_PCT = 12.0
 MIN_SCORE_TO_ALERT = 7
 
 BATCH_SIZE = 400
+_LAST_RUN_SLOT = None
 
 HEADERS = {
     "User-Agent": (
@@ -55,7 +56,7 @@ def _tg_api(method, payload=None):
 
 
 def _get_alerted_from_telegram():
-    """Reads today's already-alerted stocks from the pinned Telegram message (zero disk storage)."""
+    """Reads today's already-hit stocks from the pinned Telegram message."""
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
     symbols = []
     seen = set()
@@ -87,7 +88,7 @@ def _get_alerted_from_telegram():
 
 
 def _sync_alerted_to_telegram(symbols_list, pinned_id=None):
-    """Updates the single pinned Telegram message in-place with all stocks alerted today."""
+    """Updates the single pinned Telegram message in-place so hit stocks never repeat."""
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
     ordered_syms = list(dict.fromkeys(symbols_list))
     joined = ", ".join(ordered_syms) if ordered_syms else "None"
@@ -226,6 +227,7 @@ def _fetch_latest_company_event(sym):
                         "interactive stock chart",
                         "quote - yahoo",
                         "stock price, news, quote",
+                        "stock splits history",
                     ]
                 ):
                     continue
@@ -290,6 +292,7 @@ def _analyze_chart_10_points(
     high_hint = "🟢 HIGH" if pos_in_range >= 75 else "🟢"
     low_hint = "🔴 LOW" if pos_in_range <= 25 else "🔴"
 
+    # 2. Intraday VWAP Support & Stretch Cap (0% to +2.0%)
     # 2. Intraday VWAP Support & Stretch Cap (0% to +2.0%)
     typical = (latest_day["High"] + latest_day["Low"] + latest_day["Close"]) / 3.0
     tot_vol = float(latest_day["Volume"].sum())
@@ -462,21 +465,33 @@ def _analyze_chart_10_points(
 
 
 def run_price_gain_scanner():
+    global _LAST_RUN_SLOT
+
+    now_ist = datetime.now(IST)
+    current_slot = now_ist.strftime("%Y-%m-%d %H:%M")
+
+    # Rule 3: Prevent duplicate execution if triggered twice in the same 1-minute slot
+    if _LAST_RUN_SLOT == current_slot:
+        return {
+            "status": "skipped",
+            "reason": f"Already processed 1-minute slot {current_slot} IST.",
+        }
+    _LAST_RUN_SLOT = current_slot
+
+    # Rule 1: 400 stocks per batch, advancing every 1 minute
     all_syms = get_all_nse_symbols()
     total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
-
-    # Advance 1 batch every 1 minute (400 stocks per minute, full market in ~7 mins)
-    now_ist = datetime.now(IST)
     current_batch = now_ist.minute % total_batches
 
     start = current_batch * BATCH_SIZE
     symbols = all_syms[start : start + BATCH_SIZE]
 
+    # Rule 4: Load already-hit stocks from Telegram pinned log
     alerted_list, pinned_id = _get_alerted_from_telegram()
     if alerted_list is None:
         return {
             "status": "skipped",
-            "reason": "Telegram API unreachable; skipped to prevent duplicate alerts.",
+            "reason": "Telegram API unreachable; skipped to protect duplicate guard.",
         }
 
     already_alerted = set(alerted_list)
@@ -496,6 +511,7 @@ def run_price_gain_scanner():
         progress=False,
     )
 
+    # Rule 2: Check all 400 stocks in batch and collect ALL qualifying stocks (1 to n)
     for sym in symbols:
         if sym in already_alerted:
             continue
@@ -541,18 +557,33 @@ def run_price_gain_scanner():
                 )
                 if res:
                     score, block = res
+                    # Re-check pinned message right before locking to prevent duplicates
+                    fresh_list, fresh_pinned_id = _get_alerted_from_telegram()
+                    if fresh_list is not None:
+                        pinned_id = fresh_pinned_id or pinned_id
+                        if sym in fresh_list:
+                            already_alerted.update(fresh_list)
+                            continue
+                        for s in fresh_list:
+                            if s not in already_alerted:
+                                already_alerted.add(s)
+                                alerted_list.append(s)
+
                     already_alerted.add(sym)
                     alerted_list.append(sym)
+                    _sync_alerted_to_telegram(alerted_list, pinned_id=pinned_id)
+
                     triggered.append(
                         {"symbol": sym, "score": score, "pct": pct, "price": price}
                     )
                     alert_blocks.append((score, pct, block))
         except Exception:
             continue
+
+    # Burst send ALL matching stocks found in this 400-stock batch
     if alert_blocks:
         alert_blocks.sort(key=lambda x: (x[0], x[1]), reverse=True)
         triggered.sort(key=lambda x: (x["score"], x["pct"]), reverse=True)
-        _sync_alerted_to_telegram(alerted_list, pinned_id=pinned_id)
 
         header = (
             f"🎯 <b>Batch {current_batch + 1}/{total_batches} Live Alerts "
