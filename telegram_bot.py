@@ -17,18 +17,15 @@ logger = get_logger(__name__)
 TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
-# ==========================================
-# UPGRADED EARLY BREAKOUT RULES
-# ==========================================
 MIN_PRICE = 100.0
 MAX_PRICE = 1000.0
-MIN_ALERT_PCT = 2.5      # Changed from 5.0% -> catches early breakout
-MAX_ALERT_PCT = 4.5      # Changed from 7.0% -> avoids late chasing & 5% circuit traps
-MAX_HIGH_DIST_PCT = 1.0  # Must be within 1.0% of Day High
-MAX_VWAP_STRETCH = 2.0   # Must be above VWAP, max 2.0% stretched
-MIN_RSI = 52.0           # Strong momentum floor
-MAX_RSI = 72.0           # Hard block on overbought stocks (>72)
-MIN_SCORE_TO_ALERT = 6   # Only send Telegram alert if Score >= 6/8
+MIN_ALERT_PCT = 2.5
+MAX_ALERT_PCT = 4.5
+MAX_HIGH_DIST_PCT = 1.0
+MAX_VWAP_STRETCH = 2.0
+MIN_RSI = 52.0
+MAX_RSI = 72.0
+MIN_SCORE_TO_ALERT = 6
 
 BATCH_SIZE = 400
 ALERT_CACHE_FILE = "/tmp/alerted_stocks.json"
@@ -99,9 +96,15 @@ def _fetch_latest_company_event(sym):
                 raw_link = (item.findtext("link") or "").strip()
                 pub_str = (item.findtext("pubDate") or "").strip()
 
-                # Filter out useless generic chart pages
                 low_title = raw_title.lower()
-                if any(junk in low_title for junk in ["interactive stock chart", "quote - yahoo", "stock price, news, quote"]):
+                if any(
+                    junk in low_title
+                    for junk in [
+                        "interactive stock chart",
+                        "quote - yahoo",
+                        "stock price, news, quote",
+                    ]
+                ):
                     continue
 
                 title = raw_title
@@ -112,7 +115,9 @@ def _fetch_latest_company_event(sym):
                 ts_ist = ""
                 if pub_str:
                     dt_utc = parsedate_to_datetime(pub_str)
-                    dt_ist = datetime.fromtimestamp(dt_utc.timestamp() + 19800, tz=timezone.utc)
+                    dt_ist = datetime.fromtimestamp(
+                        dt_utc.timestamp() + 19800, tz=timezone.utc
+                    )
                     ts_ist = dt_ist.strftime("%d-%b-%Y %I:%M %p IST")
 
                 if title:
@@ -161,10 +166,14 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
     high_hint = "🟢 HIGH" if pos_in_range >= 75 else "🟢"
     low_hint = "🔴 LOW" if pos_in_range <= 25 else "🔴"
 
-    # 2. Intraday VWAP Support & Stretch Cap (0% to +2.0% above VWAP)
+    # 2. Intraday VWAP Support & Stretch Cap (0% to +2.0%)
     typical = (latest_day["High"] + latest_day["Low"] + latest_day["Close"]) / 3.0
     tot_vol = float(latest_day["Volume"].sum())
-    vwap = round(float((typical * latest_day["Volume"]).sum() / tot_vol), 2) if tot_vol > 0 else price
+    vwap = (
+        round(float((typical * latest_day["Volume"]).sum() / tot_vol), 2)
+        if tot_vol > 0
+        else price
+    )
     vwap_stretch = round(((price - vwap) / vwap) * 100, 2) if vwap > 0 else 0.0
 
     if 0 <= vwap_stretch <= MAX_VWAP_STRETCH:
@@ -181,8 +190,12 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
 
     green_vol = float(green_candles["Volume"].sum())
     red_vol = float(red_candles["Volume"].sum())
-    buy_val_cr = round(float((green_candles["Close"] * green_candles["Volume"]).sum()) / 1e7, 2)
-    sell_val_cr = round(float((red_candles["Close"] * red_candles["Volume"]).sum()) / 1e7, 2)
+    buy_val_cr = round(
+        float((green_candles["Close"] * green_candles["Volume"]).sum()) / 1e7, 2
+    )
+    sell_val_cr = round(
+        float((red_candles["Close"] * red_candles["Volume"]).sum()) / 1e7, 2
+    )
     total_turnover_cr = round(buy_val_cr + sell_val_cr, 2)
 
     combined_vol = green_vol + red_vol
@@ -196,10 +209,14 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
         score += 1
         checks.append(f"    ✅ Strong Buy Vol ({buy_pct}% Buy | ₹{buy_val_cr} Cr)")
     else:
-        checks.append(f"    ⚠️ Vol/Liquidity ({buy_pct}% Buy | Total ₹{total_turnover_cr} Cr)")
+        checks.append(
+            f"    ⚠️ Vol/Liquidity ({buy_pct}% Buy | Total ₹{total_turnover_cr} Cr)"
+        )
 
     # 4. Volume Breakout vs Prior Days Average (>= 1.5x)
-    prev_vols = [float(sub[sub.index.date == d]["Volume"].sum()) for d in dates[:-1]]
+    prev_vols = [
+        float(sub[sub.index.date == d]["Volume"].sum()) for d in dates[:-1]
+    ]
     avg_prev_vol = (sum(prev_vols) / len(prev_vols)) if prev_vols else 0
     rvol = round(tot_vol / avg_prev_vol, 1) if avg_prev_vol > 0 else 1.0
     if rvol >= 1.5:
@@ -226,14 +243,12 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
         checks.append("    ⚠️ DMA Data Limited")
 
     # 6. 14-Day Wilder RSI Momentum (52–72 ideal; blocks >72 overbought)
-    rsi = 0.0
     if closes is not None and len(closes) >= 15:
         rsi = _calc_wilder_rsi(closes, 14)
         if MIN_RSI <= rsi <= MAX_RSI:
             score += 1
             checks.append(f"    ✅ Healthy RSI ({rsi})")
         elif rsi > MAX_RSI:
-            # Hard reject overbought stocks
             return None
         else:
             checks.append(f"    ⚠️ Weak RSI ({rsi})")
@@ -252,92 +267,113 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
     else:
         checks.append(f"    ⚠️ Small MCap (₹{mcap_cr:,.1f} Cr)")
 
+
     # 8. Real Corporate Event / News Catalyst
     has_real_news, event_str = _fetch_latest_company_event(sym)
-if has_real_news:
-score += 1
-checks.append("    ✅ Real News Catalyst Found")
-else:
-checks.append("    ⚠️ No Recent News Headline")
-# Quality Gate: Do NOT send weak or mediocre setups to Telegram
-if score < MIN_SCORE_TO_ALERT:
-return None
-verdict = f"🟢 STRONG EARLY BREAKOUT (Score: {score}/8)"
-prev_close = float(sub[sub.index.date == dates[-2]]["Close"].iloc[-1])
-pct_today = round(((price - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
-# Technical Stop-Loss Reference (0.5% below VWAP)
-sl_price = round(vwap * 0.995, 2)
-sl_risk_pct = round(((price - sl_price) / price) * 100, 2)
-block = (
-f"• {sym} (+{pct_today}% today) | Current: ₹{price}\n"
-f"  Chart Fit: {verdict}\n"
-f"  {high_hint} Today High: ₹{day_high} | {low_hint} Today Low: ₹{day_low}\n"
-f"  High to Current: ₹{diff_rs} ({diff_pct}%) | 🛡️ SL Ref: ₹{sl_price} (-{sl_risk_pct}%)\n"
-f"  {buy_hint} Buy Vol: {int(green_vol):,} ({buy_pct}%) | Val: ₹{buy_val_cr} Cr\n"
-f"  {sell_hint} Sell Vol: {int(red_vol):,} ({sell_pct}%) | Val: ₹{sell_val_cr} Cr\n"
-"  Chart Analysis:\n"
-+ "\n".join(checks)
-+ f"\n  📅 Latest Event: {event_str}"
-)
-return block
+    if has_real_news:
+        score += 1
+        checks.append("    ✅ Real News Catalyst Found")
+    else:
+        checks.append("    ⚠️ No Recent News Headline")
+
+    if score < MIN_SCORE_TO_ALERT:
+        return None
+
+    verdict = f"🟢 STRONG EARLY BREAKOUT (Score: {score}/8)"
+    prev_close = float(sub[sub.index.date == dates[-2]]["Close"].iloc[-1])
+    pct_today = (
+        round(((price - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
+    )
+
+    sl_price = round(vwap * 0.995, 2)
+    sl_risk_pct = round(((price - sl_price) / price) * 100, 2)
+
+    block = (
+        f"• <b>{sym}</b> (+{pct_today}% today) | Current: ₹{price}\n"
+        f"  Chart Fit: {verdict}\n"
+        f"  {high_hint} Today High: ₹{day_high} | {low_hint} Today Low: ₹{day_low}\n"
+        f"  High to Current: ₹{diff_rs} ({diff_pct}%) | 🛡️ SL Ref: ₹{sl_price} (-{sl_risk_pct}%)\n"
+        f"  {buy_hint} Buy Vol: {int(green_vol):,} ({buy_pct}%) | Val: ₹{buy_val_cr} Cr\n"
+        f"  {sell_hint} Sell Vol: {int(red_vol):,} ({sell_pct}%) | Val: ₹{sell_val_cr} Cr\n"
+        "  Chart Analysis:\n"
+        + "\n".join(checks)
+        + f"\n  📅 Latest Event: {event_str}"
+    )
+    return block
+
+
 def run_price_gain_scanner():
-all_syms = get_all_nse_symbols()
-total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
-current_batch = int(time.time() // 60) % total_batches
-start = current_batch * BATCH_SIZE
-symbols = all_syms[start : start + BATCH_SIZE]
-alerted_today = _load_alerted_today()
-tickers = [f"{s}.NS" for s in symbols]
-triggered = []
-alert_blocks = []
-df = yf.download(
-tickers,
-period="2d",
-interval="1m",
-group_by="ticker",
-threads=True,
-progress=False,
-)
-for sym in symbols:
-if sym in alerted_today:
-continue
-ticker = f"{sym}.NS"
-try:
-sub = df[ticker] if len(symbols) > 1 else df
-sub = sub.dropna(subset=["Close"])
-if sub.empty:
-continue
-if sub.index.tz is None:
-sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
-else:
-sub.index = sub.index.tz_convert("Asia/Kolkata")
-dates = sorted(list(set(sub.index.date)))
-if len(dates) < 2:
-continue
-latest_day = sub[sub.index.date == dates[-1]]
-prev_day = sub[sub.index.date == dates[-2]]
-price = round(float(latest_day["Close"].iloc[-1]), 2)
-if not (MIN_PRICE <= price <= MAX_PRICE):
-continue
-prev = float(prev_day["Close"].iloc[-1])
-pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
-if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
-day_high = round(float(latest_day["High"].max()), 2)
-day_low = round(float(latest_day["Low"].min()), 2)
-block = _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low)
-if block:
-alerted_today.add(sym)
-triggered.append({"symbol": sym, "pct": pct, "price": price})
-alert_blocks.append(block)
-except Exception:
-continue
-if alert_blocks:
-_save_alerted_today(alerted_today)
-header = "🎯 NSE 2.5%–4.5% Early Breakout Alerts (₹100–₹1,000):\n\n"
-send_telegram_alert(header + "\n\n".join(alert_blocks))
-return {
-"status": "ok",
-"batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
-"checked": len(symbols),
-"alerts_sent": triggered,
-}
+    all_syms = get_all_nse_symbols()
+    total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
+    current_batch = int(time.time() // 60) % total_batches
+    start = current_batch * BATCH_SIZE
+    symbols = all_syms[start : start + BATCH_SIZE]
+
+    alerted_today = _load_alerted_today()
+    tickers = [f"{s}.NS" for s in symbols]
+    triggered = []
+    alert_blocks = []
+
+    df = yf.download(
+        tickers,
+        period="2d",
+        interval="1m",
+        group_by="ticker",
+        threads=True,
+        progress=False,
+    )
+
+    for sym in symbols:
+        if sym in alerted_today:
+            continue
+
+        ticker = f"{sym}.NS"
+        try:
+            sub = df[ticker] if len(symbols) > 1 else df
+            sub = sub.dropna(subset=["Close"])
+            if sub.empty:
+                continue
+
+            if sub.index.tz is None:
+                sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
+            else:
+                sub.index = sub.index.tz_convert("Asia/Kolkata")
+
+            dates = sorted(list(set(sub.index.date)))
+            if len(dates) < 2:
+                continue
+
+            latest_day = sub[sub.index.date == dates[-1]]
+            prev_day = sub[sub.index.date == dates[-2]]
+
+            price = round(float(latest_day["Close"].iloc[-1]), 2)
+            if not (MIN_PRICE <= price <= MAX_PRICE):
+                continue
+
+            prev = float(prev_day["Close"].iloc[-1])
+            pct = round(((price - prev) / prev) * 100, 2) if prev else 0.0
+
+            if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
+                day_high = round(float(latest_day["High"].max()), 2)
+                day_low = round(float(latest_day["Low"].min()), 2)
+                block = _analyze_chart_8_points(
+                    sym, sub, dates, price, day_high, day_low
+                )
+                if block:
+                    alerted_today.add(sym)
+                    triggered.append({"symbol": sym, "pct": pct, "price": price})
+                    alert_blocks.append(block)
+        except Exception:
+            continue
+
+    if alert_blocks:
+        _save_alerted_today(alerted_today)
+        header = "🎯 <b>NSE 2.5%–4.5% Early Breakout Alerts (₹100–₹1,000):</b>\n\n"
+        send_telegram_alert(header + "\n\n".join(alert_blocks))
+
+    return {
+        "status": "ok",
+        "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
+        "checked": len(symbols),
+        "alerts_sent": triggered,
+    }
