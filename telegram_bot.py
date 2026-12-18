@@ -30,8 +30,8 @@ MAX_HIGH_DIST_PCT = 1.0
 MAX_VWAP_STRETCH = 2.0
 MIN_RSI = 52.0
 MAX_RSI = 72.0
-MAX_52W_HIGH_DIST_PCT = 12.0   # Extra Rule: Within 12% of 52-Week High
-MIN_SCORE_TO_ALERT = 7         # Upgraded to 7/10 quality gate
+MAX_52W_HIGH_DIST_PCT = 12.0
+MIN_SCORE_TO_ALERT = 7
 
 BATCH_SIZE = 400
 ALERT_CACHE_FILE = "/tmp/alerted_stocks.json"
@@ -42,7 +42,6 @@ HEADERS = {
         " (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     )
 }
-
 
 def _load_alerted_today():
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
@@ -56,7 +55,6 @@ def _load_alerted_today():
         pass
     return set()
 
-
 def _save_alerted_today(alerted_set):
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
     try:
@@ -64,7 +62,6 @@ def _save_alerted_today(alerted_set):
             json.dump({"date": today_str, "symbols": list(alerted_set)}, f)
     except Exception:
         pass
-
 
 def send_telegram_alert(message):
     if not TG_BOT_TOKEN or not TG_CHAT_ID:
@@ -89,7 +86,6 @@ def send_telegram_alert(message):
         logger.error(f"Telegram alert failed: {e}")
         return False
 
-
 def _get_nifty_regime():
     """Checks Nifty 50 (^NSEI) intraday regime once per batch scan."""
     try:
@@ -109,6 +105,49 @@ def _get_nifty_regime():
         pass
     return True, "🟡 Nifty 50: Neutral"
 
+def _get_nse_listing_summary(tkr, current_price):
+    """Fetches NSE listing year/price, all-time top price, and drop from top."""
+    try:
+        max_hist = tkr.history(period="max", interval="1mo")
+        if not max_hist.empty:
+            first_row = max_hist.iloc[0]
+            list_date = max_hist.index[0].strftime("%b %Y")
+            init_price = (
+                float(first_row["Open"])
+                if first_row["Open"] > 0
+                else float(first_row["Close"])
+            )
+            init_price = round(init_price, 2)
+
+            all_time_top = round(
+                max(float(max_hist["High"].max()), float(current_price)), 2
+            )
+            rise_pct = (
+                round(((all_time_top - init_price) / init_price) * 100, 1)
+                if init_price > 0
+                else 0.0
+            )
+
+            down_rs = round(all_time_top - current_price, 2)
+            down_pct = (
+                round((down_rs / all_time_top) * 100, 1)
+                if all_time_top > 0
+                else 0.0
+            )
+
+            if down_rs > 0:
+                down_str = f"📉 Down ₹{down_rs:,.2f} (-{down_pct}%) from Top"
+            else:
+                down_str = "🔥 At All-Time Top!"
+
+            return (
+                f"🏛️ NSE Listed ({list_date}): ₹{init_price:,.2f} | "
+                f"All-Time Top: ₹{all_time_top:,.2f} (+{rise_pct}%)\n"
+                f"  📍 Live: ₹{current_price:,.2f} | {down_str}"
+            )
+    except Exception:
+        pass
+    return f"🏛️ NSE Listed: N/A | 📍 Live: ₹{current_price:,.2f}"
 
 def _fetch_latest_company_event(sym):
     query = urllib.parse.quote(
@@ -167,7 +206,6 @@ def _fetch_latest_company_event(sym):
 
     return False, f'<a href="{nse_url}">View {html.escape(sym)} Corporate Filings on NSE</a>'
 
-
 def _calc_wilder_rsi(closes, period=14):
     delta = closes.diff()
     gain = delta.clip(lower=0)
@@ -176,7 +214,6 @@ def _calc_wilder_rsi(closes, period=14):
     avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     rs = avg_gain / avg_loss
     return round(float((100 - (100 / (1 + rs))).iloc[-1]), 1)
-
 
 def _analyze_chart_10_points(
     sym, sub, dates, price, day_high, day_low, nifty_healthy, is_opening_window
@@ -265,7 +302,7 @@ def _analyze_chart_10_points(
     hist = tkr.history(period="1y", interval="1d")
     closes = hist["Close"].dropna() if not hist.empty else None
 
-        # 5. 50 & 200 DMA Alignment
+    # 5. 50 & 200 DMA Alignment
     if closes is not None and len(closes) >= 50:
         dma50 = float(closes.tail(50).mean())
         dma200 = float(closes.tail(200).mean()) if len(closes) >= 200 else dma50
@@ -305,7 +342,11 @@ def _analyze_chart_10_points(
     # 8. Extra Rule: 52-Week High Proximity (Within 12% of 52W High)
     if not hist.empty and "High" in hist:
         high_52w = float(hist["High"].max())
-        dist_52w = round(((high_52w - price) / high_52w) * 100, 1) if high_52w > 0 else 99.0
+        dist_52w = (
+            round(((high_52w - price) / high_52w) * 100, 1)
+            if high_52w > 0
+            else 99.0
+        )
         if dist_52w <= MAX_52W_HIGH_DIST_PCT:
             score += 1
             checks.append(f"    ✅ Near 52W High (₹{high_52w:,.1f} | -{dist_52w}%)")
@@ -339,6 +380,7 @@ def _analyze_chart_10_points(
     if score < MIN_SCORE_TO_ALERT:
         return None
 
+    listing_summary = _get_nse_listing_summary(tkr, price)
     verdict = f"🟢 STRONG EARLY BREAKOUT (Score: {score}/10)"
     prev_close = float(sub[sub.index.date == dates[-2]]["Close"].iloc[-1])
     pct_today = (
@@ -350,6 +392,7 @@ def _analyze_chart_10_points(
 
     block = (
         f"• <b>{sym}</b> (+{pct_today}% today) | Current: ₹{price}\n"
+        f"  {listing_summary}\n"
         f"  Chart Fit: {verdict}\n"
         f"  {high_hint} Today High: ₹{day_high} | {low_hint} Today Low: ₹{day_low}\n"
         f"  High to Current: ₹{diff_rs} ({diff_pct}%) | 🛡️ SL Ref: ₹{sl_price} (-{sl_risk_pct}%)\n"
@@ -360,7 +403,6 @@ def _analyze_chart_10_points(
         + f"\n  📅 Latest Event: {event_str}"
     )
     return block
-
 
 def run_price_gain_scanner():
     all_syms = get_all_nse_symbols()
@@ -452,4 +494,3 @@ def run_price_gain_scanner():
         "checked": len(symbols),
         "alerts_sent": triggered,
     }
-
