@@ -473,8 +473,6 @@ def _analyze_chart_10_points(
         + f"\n  📅 Latest Event: {event_str}"
     )
     return score, block
-
-
 def run_price_gain_scanner():
     all_syms = get_all_nse_symbols()
     total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
@@ -568,7 +566,7 @@ def run_price_gain_scanner():
                 send_telegram_alert(current_msg.strip())
                 time.sleep(0.4)
                 current_msg = block + "\n\n"
-                else:
+            else:
                 current_msg += block + "\n\n"
         if current_msg.strip():
             send_telegram_alert(current_msg.strip())
@@ -581,3 +579,8 @@ def run_price_gain_scanner():
         "alerts_sent": triggered,
     }
 
+
+
+
+            
+                
