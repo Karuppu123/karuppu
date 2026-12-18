@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, time as dt_time, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import html
 import json
@@ -17,6 +17,11 @@ logger = get_logger(__name__)
 TG_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+# ==========================================
+# ALL 10 SCANNER THRESHOLDS
+# ==========================================
 MIN_PRICE = 100.0
 MAX_PRICE = 1000.0
 MIN_ALERT_PCT = 2.5
@@ -25,7 +30,8 @@ MAX_HIGH_DIST_PCT = 1.0
 MAX_VWAP_STRETCH = 2.0
 MIN_RSI = 52.0
 MAX_RSI = 72.0
-MIN_SCORE_TO_ALERT = 6
+MAX_52W_HIGH_DIST_PCT = 12.0   # Extra Rule: Within 12% of 52-Week High
+MIN_SCORE_TO_ALERT = 7         # Upgraded to 7/10 quality gate
 
 BATCH_SIZE = 400
 ALERT_CACHE_FILE = "/tmp/alerted_stocks.json"
@@ -39,7 +45,7 @@ HEADERS = {
 
 
 def _load_alerted_today():
-    today_str = time.strftime("%Y-%m-%d")
+    today_str = datetime.now(IST).strftime("%Y-%m-%d")
     try:
         if os.path.exists(ALERT_CACHE_FILE):
             with open(ALERT_CACHE_FILE, "r") as f:
@@ -52,7 +58,7 @@ def _load_alerted_today():
 
 
 def _save_alerted_today(alerted_set):
-    today_str = time.strftime("%Y-%m-%d")
+    today_str = datetime.now(IST).strftime("%Y-%m-%d")
     try:
         with open(ALERT_CACHE_FILE, "w") as f:
             json.dump({"date": today_str, "symbols": list(alerted_set)}, f)
@@ -65,7 +71,8 @@ def send_telegram_alert(message):
         logger.error("Telegram credentials missing")
         return False
     try:
-        url = f"https://telegram.org{TG_BOT_TOKEN}/sendMessage"
+        base_url = "https://" + "api." + "telegram.org" + "/bot"
+        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
         payload = {
             "chat_id": TG_CHAT_ID,
             "text": message[:4096],
@@ -83,10 +90,34 @@ def send_telegram_alert(message):
         return False
 
 
+def _get_nifty_regime():
+    """Checks Nifty 50 (^NSEI) intraday regime once per batch scan."""
+    try:
+        nifty = yf.Ticker("^NSEI").history(period="2d", interval="1d")
+        if len(nifty) >= 2:
+            prev_c = float(nifty["Close"].iloc[-2])
+            curr_c = float(nifty["Close"].iloc[-1])
+            pct = round(((curr_c - prev_c) / prev_c) * 100, 2) if prev_c else 0.0
+            is_healthy = pct >= -0.50
+            tag = (
+                f"🟢 Nifty 50: {curr_c:,.1f} ({pct:+.2f}%)"
+                if is_healthy
+                else f"🔴 Nifty 50 Weak: {curr_c:,.1f} ({pct:+.2f}%)"
+            )
+            return is_healthy, tag
+    except Exception:
+        pass
+    return True, "🟡 Nifty 50: Neutral"
+
+
 def _fetch_latest_company_event(sym):
-    query = urllib.parse.quote(f'"{sym}" NSE share OR stock OR results OR order when:7d')
-    url = f"https://google.com{query}&hl=en-IN&gl=IN&ceid=IN:en"
-    nse_url = f"https://nseindia.com{urllib.parse.quote(sym)}"
+    query = urllib.parse.quote(
+        f'"{sym}" NSE share OR stock OR results OR order when:7d'
+    )
+    rss_host = "https://news." + "google.com" + "/rss/search?q="
+    url = f"{rss_host}{query}&hl=en-IN&gl=IN&ceid=IN:en"
+    nse_host = "https://www." + "nseindia.com" + "/get-quotes/equity?symbol="
+    nse_url = f"{nse_host}{urllib.parse.quote(sym)}"
     try:
         res = requests.get(url, headers=HEADERS, timeout=5)
         if res.status_code == 200:
@@ -147,7 +178,9 @@ def _calc_wilder_rsi(closes, period=14):
     return round(float((100 - (100 / (1 + rs))).iloc[-1]), 1)
 
 
-def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
+def _analyze_chart_10_points(
+    sym, sub, dates, price, day_high, day_low, nifty_healthy, is_opening_window
+):
     score = 0
     checks = []
     latest_day = sub[sub.index.date == dates[-1]]
@@ -213,24 +246,26 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
             f"    ⚠️ Vol/Liquidity ({buy_pct}% Buy | Total ₹{total_turnover_cr} Cr)"
         )
 
-    # 4. Volume Breakout vs Prior Days Average (>= 1.5x)
+    # 4. Volume Breakout + Opening Noise Guard (2.5x before 9:30 AM, 1.5x after)
     prev_vols = [
         float(sub[sub.index.date == d]["Volume"].sum()) for d in dates[:-1]
     ]
     avg_prev_vol = (sum(prev_vols) / len(prev_vols)) if prev_vols else 0
     rvol = round(tot_vol / avg_prev_vol, 1) if avg_prev_vol > 0 else 1.0
-    if rvol >= 1.5:
-        score += 1
-        checks.append(f"    ✅ Volume Breakout ({rvol}x Avg)")
-    else:
-        checks.append(f"    ⚠️ Normal Volume ({rvol}x Avg)")
+    req_rvol = 2.5 if is_opening_window else 1.5
 
-    # Fetch Daily History & Info for Points 5, 6, 7
+    if rvol >= req_rvol:
+        score += 1
+        checks.append(f"    ✅ Volume Breakout ({rvol}x Avg | Min {req_rvol}x)")
+    else:
+        checks.append(f"    ⚠️ Low/Opening Vol ({rvol}x Avg | Need {req_rvol}x)")
+
+    # Fetch Daily History & Info for Points 5, 6, 7, 8, 9
     tkr = yf.Ticker(f"{sym}.NS")
     hist = tkr.history(period="1y", interval="1d")
     closes = hist["Close"].dropna() if not hist.empty else None
 
-    # 5. 50 & 200 DMA Alignment
+        # 5. 50 & 200 DMA Alignment
     if closes is not None and len(closes) >= 50:
         dma50 = float(closes.tail(50).mean())
         dma200 = float(closes.tail(200).mean()) if len(closes) >= 200 else dma50
@@ -267,8 +302,33 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
     else:
         checks.append(f"    ⚠️ Small MCap (₹{mcap_cr:,.1f} Cr)")
 
+    # 8. Extra Rule: 52-Week High Proximity (Within 12% of 52W High)
+    if not hist.empty and "High" in hist:
+        high_52w = float(hist["High"].max())
+        dist_52w = round(((high_52w - price) / high_52w) * 100, 1) if high_52w > 0 else 99.0
+        if dist_52w <= MAX_52W_HIGH_DIST_PCT:
+            score += 1
+            checks.append(f"    ✅ Near 52W High (₹{high_52w:,.1f} | -{dist_52w}%)")
+        else:
+            checks.append(f"    ⚠️ Below 52W High (-{dist_52w}% resistance)")
+    else:
+        checks.append("    ⚠️ 52W High Unavailable")
 
-    # 8. Real Corporate Event / News Catalyst
+    # 9. Extra Rule: Multi-Day Accumulation & Nifty 50 Regime
+    multi_day_ok = False
+    if not hist.empty and len(hist) >= 3:
+        prev_day_high = float(hist["High"].iloc[-2])
+        if price > prev_day_high:
+            multi_day_ok = True
+    if multi_day_ok and nifty_healthy:
+        score += 1
+        checks.append("    ✅ Prev-Day High Breakout + Healthy Nifty")
+    elif multi_day_ok:
+        checks.append("    ⚠️ Prev-Day High Breakout (Nifty Weak)")
+    else:
+        checks.append("    ⚠️ Inside Prior Day Range")
+
+    # 10. Real Corporate Event / News Catalyst
     has_real_news, event_str = _fetch_latest_company_event(sym)
     if has_real_news:
         score += 1
@@ -279,7 +339,7 @@ def _analyze_chart_8_points(sym, sub, dates, price, day_high, day_low):
     if score < MIN_SCORE_TO_ALERT:
         return None
 
-    verdict = f"🟢 STRONG EARLY BREAKOUT (Score: {score}/8)"
+    verdict = f"🟢 STRONG EARLY BREAKOUT (Score: {score}/10)"
     prev_close = float(sub[sub.index.date == dates[-2]]["Close"].iloc[-1])
     pct_today = (
         round(((price - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
@@ -308,6 +368,10 @@ def run_price_gain_scanner():
     current_batch = int(time.time() // 60) % total_batches
     start = current_batch * BATCH_SIZE
     symbols = all_syms[start : start + BATCH_SIZE]
+
+    now_ist = datetime.now(IST)
+    is_opening_window = dt_time(9, 15) <= now_ist.time() < dt_time(9, 30)
+    nifty_healthy, nifty_banner = _get_nifty_regime()
 
     alerted_today = _load_alerted_today()
     tickers = [f"{s}.NS" for s in symbols]
@@ -356,8 +420,15 @@ def run_price_gain_scanner():
             if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
                 day_high = round(float(latest_day["High"].max()), 2)
                 day_low = round(float(latest_day["Low"].min()), 2)
-                block = _analyze_chart_8_points(
-                    sym, sub, dates, price, day_high, day_low
+                block = _analyze_chart_10_points(
+                    sym,
+                    sub,
+                    dates,
+                    price,
+                    day_high,
+                    day_low,
+                    nifty_healthy,
+                    is_opening_window,
                 )
                 if block:
                     alerted_today.add(sym)
@@ -368,12 +439,17 @@ def run_price_gain_scanner():
 
     if alert_blocks:
         _save_alerted_today(alerted_today)
-        header = "🎯 <b>NSE 2.5%–4.5% Early Breakout Alerts (₹100–₹1,000):</b>\n\n"
+        header = (
+            f"🎯 <b>NSE 2.5%–4.5% Early Breakout Alerts (₹100–₹1,000)</b>\n"
+            f"{nifty_banner}\n\n"
+        )
         send_telegram_alert(header + "\n\n".join(alert_blocks))
 
     return {
         "status": "ok",
+        "nifty": nifty_banner,
         "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
         "checked": len(symbols),
         "alerts_sent": triggered,
     }
+
