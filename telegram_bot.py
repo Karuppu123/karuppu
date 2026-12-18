@@ -570,7 +570,6 @@ def run_price_gain_scanner():
                 time.sleep(0.4)
                 current_msg = block + "\n\n"
             else:
-            else:
                 current_msg += block + "\n\n"
         if current_msg.strip():
             send_telegram_alert(current_msg.strip())
@@ -582,3 +581,4 @@ def run_price_gain_scanner():
         "checked": len(symbols),
         "alerts_sent": triggered,
     }
+
