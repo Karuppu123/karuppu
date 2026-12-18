@@ -3,7 +3,6 @@ from email.utils import parsedate_to_datetime
 import html
 import json
 import os
-import re
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -20,13 +19,15 @@ TG_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
+# ==========================================
+# ALL 10 SCANNER THRESHOLDS
+# ==========================================
 MIN_PRICE = 100.0
 MAX_PRICE = 1000.0
 MIN_ALERT_PCT = 2.5
 MAX_ALERT_PCT = 4.5
 MAX_HIGH_DIST_PCT = 1.0
 MAX_VWAP_STRETCH = 2.0
-MIN_BUY_VOL_PCT = 55
 MIN_RSI = 52.0
 MAX_RSI = 72.0
 MAX_52W_HIGH_DIST_PCT = 12.0
@@ -42,117 +43,51 @@ HEADERS = {
     )
 }
 
-
-def _tg_api(method, payload=None):
-    if not TG_BOT_TOKEN or not TG_CHAT_ID:
-        return None
-    try:
-        base_url = "https://" + "api." + "telegram.org" + "/bot"
-        url = f"{base_url}{TG_BOT_TOKEN}/{method}"
-        res = requests.post(url, json=payload or {}, timeout=8)
-        if res.status_code == 200:
-            return res.json().get("result")
-    except Exception as e:
-        logger.error(f"Telegram {method} error: {e}")
-    return None
-
-
 def _load_alerted_today():
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
-    symbols = set()
-
     try:
         if os.path.exists(ALERT_CACHE_FILE):
             with open(ALERT_CACHE_FILE, "r") as f:
                 data = json.load(f)
                 if data.get("date") == today_str:
-                    symbols.update(data.get("symbols", []))
+                    return set(data.get("symbols", []))
     except Exception:
         pass
-
-    try:
-        chat_info = _tg_api("getChat", {"chat_id": TG_CHAT_ID})
-        pinned = (chat_info or {}).get("pinned_message") or {}
-        pinned_text = pinned.get("text") or ""
-        if f"ALERT_LOG_{today_str}:" in pinned_text:
-            raw_list = pinned_text.split(f"ALERT_LOG_{today_str}:", 1)[1].strip()
-            for tok in re.split(r"[,\s]+", raw_list):
-                clean = tok.strip().upper()
-                if clean.isalnum():
-                    symbols.add(clean)
-    except Exception:
-        pass
-
-    return symbols
-
+    return set()
 
 def _save_alerted_today(alerted_set):
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
-    sorted_syms = sorted(list(alerted_set))
-
     try:
         with open(ALERT_CACHE_FILE, "w") as f:
-            json.dump({"date": today_str, "symbols": sorted_syms}, f)
+            json.dump({"date": today_str, "symbols": list(alerted_set)}, f)
     except Exception:
         pass
-
-    if not sorted_syms:
-        return
-    tracker_text = f"📋 ALERT_LOG_{today_str}: {', '.join(sorted_syms)}"
-    try:
-        chat_info = _tg_api("getChat", {"chat_id": TG_CHAT_ID})
-        pinned = (chat_info or {}).get("pinned_message") or {}
-        pinned_id = pinned.get("message_id")
-        pinned_text = pinned.get("text") or ""
-
-        if pinned_id and "ALERT_LOG_" in pinned_text:
-            _tg_api(
-                "editMessageText",
-                {
-                    "chat_id": TG_CHAT_ID,
-                    "message_id": pinned_id,
-                    "text": tracker_text[:4096],
-                },
-            )
-        else:
-            sent = _tg_api(
-                "sendMessage",
-                {
-                    "chat_id": TG_CHAT_ID,
-                    "text": tracker_text[:4096],
-                    "disable_notification": True,
-                },
-            )
-            if sent and sent.get("message_id"):
-                _tg_api(
-                    "pinChatMessage",
-                    {
-                        "chat_id": TG_CHAT_ID,
-                        "message_id": sent["message_id"],
-                        "disable_notification": True,
-                    },
-                )
-    except Exception as e:
-        logger.error(f"Failed to sync pinned tracker: {e}")
-
 
 def send_telegram_alert(message):
     if not TG_BOT_TOKEN or not TG_CHAT_ID:
         logger.error("Telegram credentials missing")
         return False
-    res = _tg_api(
-        "sendMessage",
-        {
+    try:
+        base_url = "https://" + "api." + "telegram.org" + "/bot"
+        url = f"{base_url}{TG_BOT_TOKEN}/sendMessage"
+        payload = {
             "chat_id": TG_CHAT_ID,
             "text": message[:4096],
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
-        },
-    )
-    return bool(res)
-
+        }
+        response = requests.post(url, json=payload, timeout=10)
+        if response.status_code == 200:
+            logger.info("Telegram alert delivered successfully")
+            return True
+        logger.error(f"Telegram API error: {response.text}")
+        return False
+    except Exception as e:
+        logger.error(f"Telegram alert failed: {e}")
+        return False
 
 def _get_nifty_regime():
+    """Checks Nifty 50 (^NSEI) intraday regime once per batch scan."""
     try:
         nifty = yf.Ticker("^NSEI").history(period="2d", interval="1d")
         if len(nifty) >= 2:
@@ -170,8 +105,8 @@ def _get_nifty_regime():
         pass
     return True, "🟡 Nifty 50: Neutral"
 
-
 def _get_nse_listing_summary(tkr, current_price):
+    """Fetches NSE listing year/price, all-time top price, and drop from top."""
     try:
         max_hist = tkr.history(period="max", interval="1mo")
         if not max_hist.empty:
@@ -213,7 +148,6 @@ def _get_nse_listing_summary(tkr, current_price):
     except Exception:
         pass
     return f"🏛️ NSE Listed: N/A | 📍 Live: ₹{current_price:,.2f}"
-
 
 def _fetch_latest_company_event(sym):
     query = urllib.parse.quote(
@@ -261,16 +195,16 @@ def _fetch_latest_company_event(sym):
                     target_url = raw_link if raw_link.startswith("http") else nse_url
                     safe_link = html.escape(target_url, quote=True)
                     linked = f'<a href="{safe_link}">{safe_title}</a>'
-                    if ts_ist:
-                        formatted = f'{linked} [{ts_ist}] • <a href="{nse_url}">NSE Quote</a>'
-                    else:
-                        formatted = f'{linked} • <a href="{nse_url}">NSE Quote</a>'
+                    formatted = (
+                        f'{linked} [{ts_ist}] • <a href="{nse_url}">NSE Quote</a>'
+                        if ts_ist
+                        else f'{linked} • <a href="{nse_url}">NSE Quote</a>'
+                    )
                     return True, formatted
     except Exception:
         pass
 
     return False, f'<a href="{nse_url}">View {html.escape(sym)} Corporate Filings on NSE</a>'
-
 
 def _calc_wilder_rsi(closes, period=14):
     delta = closes.diff()
@@ -280,7 +214,6 @@ def _calc_wilder_rsi(closes, period=14):
     avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     rs = avg_gain / avg_loss
     return round(float((100 - (100 / (1 + rs))).iloc[-1]), 1)
-
 
 def _analyze_chart_10_points(
     sym, sub, dates, price, day_high, day_low, nifty_healthy, is_opening_window
@@ -299,7 +232,6 @@ def _analyze_chart_10_points(
         checks.append(f"    ⚠️ Faded {abs(diff_pct)}% from High")
 
     day_range = day_high - day_low
-
     pos_in_range = ((price - day_low) / day_range * 100) if day_range > 0 else 100.0
     high_hint = "🟢 HIGH" if pos_in_range >= 75 else "🟢"
     low_hint = "🔴 LOW" if pos_in_range <= 25 else "🔴"
@@ -322,7 +254,7 @@ def _analyze_chart_10_points(
     else:
         checks.append(f"    ⚠️ Below VWAP (₹{vwap})")
 
-    # 3. Buy vs. Sell Volume & Minimum ₹1 Cr Turnover (Hard gate if Buy < 55%)
+    # 3. Buy vs. Sell Volume & Minimum ₹1 Cr Turnover
     green_candles = latest_day[latest_day["Close"] >= latest_day["Open"]]
     red_candles = latest_day[latest_day["Close"] < latest_day["Open"]]
 
@@ -340,9 +272,6 @@ def _analyze_chart_10_points(
     buy_pct = int(round((green_vol / combined_vol) * 100)) if combined_vol > 0 else 50
     sell_pct = 100 - buy_pct
 
-    if buy_pct < MIN_BUY_VOL_PCT:
-        return None
-
     buy_hint = "🟢 HIGH" if buy_pct >= sell_pct else "🔴 LOW"
     sell_hint = "🟢 HIGH" if sell_pct > buy_pct else "🔴 LOW"
 
@@ -354,7 +283,7 @@ def _analyze_chart_10_points(
             f"    ⚠️ Vol/Liquidity ({buy_pct}% Buy | Total ₹{total_turnover_cr} Cr)"
         )
 
-    # 4. Volume Breakout + Opening Noise Guard
+    # 4. Volume Breakout + Opening Noise Guard (2.5x before 9:30 AM, 1.5x after)
     prev_vols = [
         float(sub[sub.index.date == d]["Volume"].sum()) for d in dates[:-1]
     ]
@@ -410,7 +339,7 @@ def _analyze_chart_10_points(
     else:
         checks.append(f"    ⚠️ Small MCap (₹{mcap_cr:,.1f} Cr)")
 
-    # 8. 52-Week High Proximity (Within 12% of 52W High)
+    # 8. Extra Rule: 52-Week High Proximity (Within 12% of 52W High)
     if not hist.empty and "High" in hist:
         high_52w = float(hist["High"].max())
         dist_52w = (
@@ -426,7 +355,7 @@ def _analyze_chart_10_points(
     else:
         checks.append("    ⚠️ 52W High Unavailable")
 
-    # 9. Multi-Day Accumulation & Nifty 50 Regime
+    # 9. Extra Rule: Multi-Day Accumulation & Nifty 50 Regime
     multi_day_ok = False
     if not hist.empty and len(hist) >= 3:
         prev_day_high = float(hist["High"].iloc[-2])
@@ -473,8 +402,7 @@ def _analyze_chart_10_points(
         + "\n".join(checks)
         + f"\n  📅 Latest Event: {event_str}"
     )
-    return score, block
-
+    return block
 
 def run_price_gain_scanner():
     all_syms = get_all_nse_symbols()
@@ -534,7 +462,7 @@ def run_price_gain_scanner():
             if MIN_ALERT_PCT <= pct <= MAX_ALERT_PCT:
                 day_high = round(float(latest_day["High"].max()), 2)
                 day_low = round(float(latest_day["Low"].min()), 2)
-                res = _analyze_chart_10_points(
+                block = _analyze_chart_10_points(
                     sym,
                     sub,
                     dates,
@@ -544,35 +472,20 @@ def run_price_gain_scanner():
                     nifty_healthy,
                     is_opening_window,
                 )
-                if res:
-                    score, block = res
+                if block:
                     alerted_today.add(sym)
-                    triggered.append(
-                        {"symbol": sym, "score": score, "pct": pct, "price": price}
-                    )
-                    alert_blocks.append((score, pct, block))
+                    triggered.append({"symbol": sym, "pct": pct, "price": price})
+                    alert_blocks.append(block)
         except Exception:
             continue
 
     if alert_blocks:
-        alert_blocks.sort(key=lambda x: (x[0], x[1]), reverse=True)
-        triggered.sort(key=lambda x: (x["score"], x["pct"]), reverse=True)
         _save_alerted_today(alerted_today)
-
         header = (
-            f"🎯 <b>NSE 2.5%–4.5% Early Breakout Alerts ({len(alert_blocks)} Stocks)</b>\n"
+            f"🎯 <b>NSE 2.5%–4.5% Early Breakout Alerts (₹100–₹1,000)</b>\n"
             f"{nifty_banner}\n\n"
         )
-        current_msg = header
-        for _, _, block in alert_blocks:
-            if len(current_msg) + len(block) + 2 > 3000:
-                send_telegram_alert(current_msg.strip())
-                time.sleep(0.4)
-                current_msg = block + "\n\n"
-            else:
-                current_msg += block + "\n\n"
-        if current_msg.strip():
-            send_telegram_alert(current_msg.strip())
+        send_telegram_alert(header + "\n\n".join(alert_blocks))
 
     return {
         "status": "ok",
@@ -580,5 +493,4 @@ def run_price_gain_scanner():
         "batch": f"{start + 1}-{start + len(symbols)} of {len(all_syms)}",
         "checked": len(symbols),
         "alerts_sent": triggered,
-    }
-
+        }
