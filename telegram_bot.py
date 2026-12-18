@@ -47,6 +47,7 @@ HEADERS = {
     )
 }
 
+
 def _tg_api(method, payload=None):
     if not TG_BOT_TOKEN or not TG_CHAT_ID:
         return None
@@ -59,6 +60,7 @@ def _tg_api(method, payload=None):
     except Exception as e:
         logger.error(f"Telegram {method} error: {e}")
     return None
+
 
 def _load_alerted_today():
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
@@ -87,6 +89,7 @@ def _load_alerted_today():
         pass
 
     return symbols
+
 
 def _save_alerted_today(alerted_set):
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
@@ -137,8 +140,8 @@ def _save_alerted_today(alerted_set):
     except Exception as e:
         logger.error(f"Failed to sync pinned tracker: {e}")
 
+
 def _save_pending_json(items):
-    """Saves all matched alert blocks to JSON before flushing to Telegram."""
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
     existing = []
     try:
@@ -163,6 +166,7 @@ def _save_pending_json(items):
         pass
     return existing
 
+
 def _clear_pending_json():
     today_str = datetime.now(IST).strftime("%Y-%m-%d")
     try:
@@ -170,6 +174,7 @@ def _clear_pending_json():
             json.dump({"date": today_str, "items": []}, f)
     except Exception:
         pass
+
 
 def send_telegram_alert(message):
     if not TG_BOT_TOKEN or not TG_CHAT_ID:
@@ -185,6 +190,7 @@ def send_telegram_alert(message):
         },
     )
     return bool(res)
+
 
 def _get_nifty_regime():
     try:
@@ -203,6 +209,7 @@ def _get_nifty_regime():
     except Exception:
         pass
     return True, "🟡 Nifty 50: Neutral"
+
 
 def _get_nse_listing_summary(tkr, current_price):
     try:
@@ -246,6 +253,7 @@ def _get_nse_listing_summary(tkr, current_price):
     except Exception:
         pass
     return f"🏛️ NSE Listed: N/A | 📍 Live: ₹{current_price:,.2f}"
+
 
 def _fetch_latest_company_event(sym):
     query = urllib.parse.quote(
@@ -293,7 +301,7 @@ def _fetch_latest_company_event(sym):
                     target_url = raw_link if raw_link.startswith("http") else nse_url
                     safe_link = html.escape(target_url, quote=True)
                     linked = f'<a href="{safe_link}">{safe_title}</a>'
-                    formatted = (
+                                        formatted = (
                         f'{linked} [{ts_ist}] • <a href="{nse_url}">NSE Quote</a>'
                         if ts_ist
                         else f'{linked} • <a href="{nse_url}">NSE Quote</a>'
@@ -304,6 +312,7 @@ def _fetch_latest_company_event(sym):
 
     return False, f'<a href="{nse_url}">View {html.escape(sym)} Corporate Filings on NSE</a>'
 
+
 def _calc_wilder_rsi(closes, period=14):
     delta = closes.diff()
     gain = delta.clip(lower=0)
@@ -312,6 +321,7 @@ def _calc_wilder_rsi(closes, period=14):
     avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     rs = avg_gain / avg_loss
     return round(float((100 - (100 / (1 + rs))).iloc[-1]), 1)
+
 
 def _analyze_chart_10_points(
     sym, sub, dates, price, day_high, day_low, nifty_healthy, is_opening_window
@@ -505,8 +515,8 @@ def _analyze_chart_10_points(
     )
     return block
 
+
 def _flush_queue_to_telegram(queued_items, nifty_banner):
-    """Sends ALL queued stocks across 3,800-char Telegram messages without cutting off."""
     if not queued_items:
         return 0
     header = (
@@ -534,34 +544,7 @@ def _flush_queue_to_telegram(queued_items, nifty_banner):
     return messages_sent
 
 
-                    _analyze_chart_10_points,
-                    sym,
-                    sub,
-                    dates,
-                    price,
-                    day_high,
-                    day_low,
-                    nifty_healthy,
-                    is_opening_window,
-                ): (sym, pct, price)
-                for (sym, sub, dates, price, pct, day_high, day_low) in candidates
-            }
-            for fut in as_completed(future_map):
-                sym, pct, price = future_map[fut]
-                try:
-                    block = fut.result()
-                    if block:
-                        alerted_today.add(sym)
-                        matched_items.append({
-                            "symbol": sym,
-                            "pct": pct,
-                            "price": price,
-                            "block": block,
-                        })
-                except Exception:
-                    continue
-
-    def run_price_gain_scanner():
+def run_price_gain_scanner():
     all_syms = get_all_nse_symbols()
     total_batches = (len(all_syms) + BATCH_SIZE - 1) // BATCH_SIZE
     current_batch = int(time.time() // 60) % total_batches
@@ -595,7 +578,7 @@ def _flush_queue_to_telegram(queued_items, nifty_banner):
             if sub.empty:
                 continue
 
-            if sub.index.tz is None:
+                        if sub.index.tz is None:
                 sub.index = sub.index.tz_localize("UTC").tz_convert("Asia/Kolkata")
             else:
                 sub.index = sub.index.tz_convert("Asia/Kolkata")
@@ -672,6 +655,5 @@ def _flush_queue_to_telegram(queued_items, nifty_banner):
             for x in matched_items
         ],
     }
-
 
 
